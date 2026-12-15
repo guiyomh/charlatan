@@ -160,8 +160,8 @@ func TestLoadRequiresDSN(t *testing.T) {
 	if _, err := load(t, "", "../../testdata/shop"); err == nil || !strings.Contains(err.Error(), "--dsn") {
 		t.Errorf("error = %v", err)
 	}
-	if _, err := load(t, "sqlserver://localhost/db", "../../testdata/shop"); err == nil ||
-		!strings.Contains(err.Error(), "not supported yet") {
+	if _, err := load(t, "oracle://localhost/db", "../../testdata/shop"); err == nil ||
+		!strings.Contains(err.Error(), "unknown database") {
 		t.Errorf("error = %v", err)
 	}
 }

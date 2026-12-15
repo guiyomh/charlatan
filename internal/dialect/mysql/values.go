@@ -2,8 +2,9 @@ package mysql
 
 import (
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/guiyomh/charlatan/internal/dialect/sqlutil"
 )
 
 // convertRow adapts values to MySQL and estimates their size in a statement.
@@ -14,11 +15,7 @@ import (
 func convertRow(row []any, types []string) (values []any, size int, err error) {
 	values = make([]any, len(row))
 	for i, v := range row {
-		if s, ok := v.(string); ok && isTemporal(types[i]) {
-			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				v = t.UTC()
-			}
-		}
+		v = sqlutil.ParseTemporal(v, types[i])
 		switch v := v.(type) {
 		case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 			size += 24
@@ -36,10 +33,4 @@ func convertRow(row []any, types []string) (values []any, size int, err error) {
 	}
 
 	return values, size, nil
-}
-
-func isTemporal(sqlType string) bool {
-	t := strings.ToLower(sqlType)
-
-	return strings.HasPrefix(t, "date") || strings.HasPrefix(t, "timestamp")
 }

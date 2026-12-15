@@ -16,6 +16,7 @@ import (
 	driver "github.com/go-sql-driver/mysql"
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/dialect/sqlutil"
 	"github.com/guiyomh/charlatan/internal/schema"
 )
 
@@ -110,18 +111,10 @@ func (d *DB) Transaction(ctx context.Context, _ []string, fn func(app.BatchWrite
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	if err := fn(&writer{db: d, tx: tx}); err != nil {
-		return errors.Join(err, rollback(tx))
+		return errors.Join(err, sqlutil.Rollback(tx))
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
-	}
-
-	return nil
-}
-
-func rollback(tx *sql.Tx) error {
-	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		return fmt.Errorf("rollback: %w", err)
 	}
 
 	return nil

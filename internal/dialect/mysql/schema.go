@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/guiyomh/charlatan/internal/dialect/sqlutil"
 	"github.com/guiyomh/charlatan/internal/schema"
 )
 
@@ -13,9 +14,9 @@ func (d *DB) ReadSchema(ctx context.Context) (*schema.Schema, error) {
 	sch := &schema.Schema{}
 	byName := map[string]*schema.Table{}
 
-	err := d.each(ctx, func(rows *sql.Rows) error {
+	err := sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		t := &schema.Table{}
-		if err := scanRow(rows, &t.Name); err != nil {
+		if err := sqlutil.Scan(rows, &t.Name); err != nil {
 			return err
 		}
 		sch.Tables = append(sch.Tables, t)
@@ -28,12 +29,12 @@ func (d *DB) ReadSchema(ctx context.Context) (*schema.Schema, error) {
 		return nil, fmt.Errorf("list tables: %w", err)
 	}
 
-	err = d.each(ctx, func(rows *sql.Rows) error {
+	err = sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		var (
 			table string
 			c     schema.Column
 		)
-		if err := scanRow(rows, &table, &c.Name, &c.Type, &c.Nullable, &c.HasDefault); err != nil {
+		if err := sqlutil.Scan(rows, &table, &c.Name, &c.Type, &c.Nullable, &c.HasDefault); err != nil {
 			return err
 		}
 		if t := byName[table]; t != nil {
@@ -51,12 +52,12 @@ func (d *DB) ReadSchema(ctx context.Context) (*schema.Schema, error) {
 	}
 
 	lastFK := ""
-	err = d.each(ctx, func(rows *sql.Rows) error {
+	err = sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		var (
 			table, constraint, column string
 			refTable, refColumn       sql.NullString
 		)
-		if err := scanRow(rows, &table, &constraint, &column, &refTable, &refColumn); err != nil {
+		if err := sqlutil.Scan(rows, &table, &constraint, &column, &refTable, &refColumn); err != nil {
 			return err
 		}
 		t := byName[table]
@@ -87,32 +88,4 @@ func (d *DB) ReadSchema(ctx context.Context) (*schema.Schema, error) {
 	d.schema = sch
 
 	return sch, nil
-}
-
-// each runs a query and calls scan for every row.
-func (d *DB) each(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error {
-	rows, err := d.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return fmt.Errorf("query: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read rows: %w", err)
-	}
-
-	return nil
-}
-
-func scanRow(rows *sql.Rows, dest ...any) error {
-	if err := rows.Scan(dest...); err != nil {
-		return fmt.Errorf("scan row: %w", err)
-	}
-
-	return nil
 }

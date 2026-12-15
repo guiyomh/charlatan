@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/dialect/sqlutil"
 	"github.com/guiyomh/charlatan/internal/schema"
 )
 
@@ -77,42 +78,14 @@ func (d *DB) Close() error {
 	return nil
 }
 
-// each runs a query and calls scan for every row.
-func (d *DB) each(ctx context.Context, scan func(*sql.Rows) error, query string, args ...any) error {
-	rows, err := d.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return fmt.Errorf("query: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read rows: %w", err)
-	}
-
-	return nil
-}
-
-func scanRow(rows *sql.Rows, dest ...any) error {
-	if err := rows.Scan(dest...); err != nil {
-		return fmt.Errorf("scan row: %w", err)
-	}
-
-	return nil
-}
-
 // ReadSchema implements app.SchemaReader.
 func (d *DB) ReadSchema(ctx context.Context) (*schema.Schema, error) {
 	var names []string
-	err := d.each(ctx, func(rows *sql.Rows) error {
+	err := sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		var name string
 		names = append(names, name)
 
-		return scanRow(rows, &names[len(names)-1])
+		return sqlutil.Scan(rows, &names[len(names)-1])
 	}, `SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)
@@ -134,13 +107,13 @@ func (d *DB) readTable(ctx context.Context, name string) (*schema.Table, error) 
 	t := &schema.Table{Name: name}
 	pkOrder := map[string]int{}
 
-	err := d.each(ctx, func(rows *sql.Rows) error {
+	err := sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		var (
 			c       schema.Column
 			notNull bool
 			pk      int
 		)
-		if err := scanRow(rows, &c.Name, &c.Type, &notNull, &c.HasDefault, &pk); err != nil {
+		if err := sqlutil.Scan(rows, &c.Name, &c.Type, &notNull, &c.HasDefault, &pk); err != nil {
 			return err
 		}
 		c.Nullable = !notNull
@@ -174,12 +147,12 @@ func (d *DB) readTable(ctx context.Context, name string) (*schema.Table, error) 
 func (d *DB) readForeignKeys(ctx context.Context, table string) ([]schema.ForeignKey, error) {
 	var fks []schema.ForeignKey
 	lastID := -1
-	err := d.each(ctx, func(rows *sql.Rows) error {
+	err := sqlutil.Each(ctx, d.db, func(rows *sql.Rows) error {
 		var (
 			id            int
 			ref, from, to string
 		)
-		if err := scanRow(rows, &id, &ref, &from, &to); err != nil {
+		if err := sqlutil.Scan(rows, &id, &ref, &from, &to); err != nil {
 			return err
 		}
 		if id != lastID {
@@ -216,18 +189,10 @@ func (d *DB) Transaction(ctx context.Context, _ []string, fn func(app.BatchWrite
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	if err := fn(&writer{tx: tx}); err != nil {
-		return errors.Join(err, rollback(tx))
+		return errors.Join(err, sqlutil.Rollback(tx))
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
-	}
-
-	return nil
-}
-
-func rollback(tx *sql.Tx) error {
-	if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		return fmt.Errorf("rollback: %w", err)
 	}
 
 	return nil
