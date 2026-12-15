@@ -185,7 +185,7 @@ Errors point at the file, line and column:
 charlatan: error: fixtures/orders.yaml:7:13: unknown generator {pirce}
 ```
 
-The full syntax is described in the [specification](doc/v2/spec.md).
+The full syntax is described in the [specification](doc/spec.md).
 
 ## Loading
 
@@ -301,7 +301,7 @@ The project uses [Task](https://taskfile.dev); tools are pinned in
 | `task lint` | golangci-lint, including the architecture rules |
 | `task ci` | what CI runs: tidy check, lint, tests, govulncheck |
 
-The design is described in [doc/v2/architecture.md](doc/v2/architecture.md).
+The design is described in [doc/architecture.md](doc/architecture.md).
 
 ## License
 

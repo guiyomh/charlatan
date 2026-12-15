@@ -1,4 +1,4 @@
-// Package archtest enforces the dependency rules described in doc/v2/architecture.md.
+// Package archtest enforces the dependency rules described in doc/architecture.md.
 //
 // depguard (golangci-lint) only sees direct imports; this test also checks
 // transitive dependencies between the project's own packages and SQL drivers.

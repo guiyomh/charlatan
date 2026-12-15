@@ -20,14 +20,13 @@
 vendor/
 
 # End of https://www.toptal.com/developers/gitignore/api/go#
-dist
-
-# built binary
-.env.local
-.ignore/
-*.env
-
-# v2 build artifacts
+# Build artifacts
+dist/
 bin/
 coverage.out
 .task/
+
+# Local environment
+.env.local
+*.env
+.ignore/
