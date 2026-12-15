@@ -20,9 +20,12 @@ Each database has a **dialect** that handles:
 | | MySQL | PostgreSQL | SQL Server | SQLite |
 |---|---|---|---|---|
 | Identifier quoting | `` `col` `` | `"col"` | `[col]` | `"col"` |
-| Bulk insert | multi-row `INSERT` | `COPY` | bulk copy | multi-row `INSERT` inside a transaction |
-| Tool-assigned ids | direct | direct, then sequence reset (`setval`) | `SET IDENTITY_INSERT ON` | direct |
-| Constraints during load | `FOREIGN_KEY_CHECKS=0` (optional) | topological order | topological order | `PRAGMA foreign_keys=OFF` (optional) |
+| Bulk insert | multi-row `INSERT`, under 65,535 placeholders and half of `max_allowed_packet` | `COPY … FROM STDIN (FORMAT csv)`: PostgreSQL parses every value (enums, uuid, jsonb…) | multi-row `INSERT`, under 1,000 rows and 2,100 parameters (bulk copy cannot keep explicit identity values) | multi-row `INSERT`, under 32,000 parameters |
+| Tool-assigned ids | direct; InnoDB moves `AUTO_INCREMENT` past them | direct, then sequences reset (`setval`) | `SET IDENTITY_INSERT ON`, table by table | direct |
+| Constraints during load | enforced: tables are inserted in topological order | same | same | same (`foreign_keys` on) |
+| Schema read from | `information_schema` | `pg_catalog` | `sys.*` views | `PRAGMA table_info` / `foreign_key_list` |
+
+Everything runs in one transaction: any error rolls the whole load back.
 
 ## Design principles
 

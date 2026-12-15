@@ -59,57 +59,57 @@ The plan only holds counts, ranges and compiled expressions: **its size does not
 - This gives three guarantees:
   - **strong determinism**: adding a table, changing `--batch-size` or the number of workers changes no data;
   - **parallelism**: N workers generate index slices, and a reorderer emits batches in order;
-  - **constant memory**: a bounded channel of row batches connects generation and writing.
+  - **constant memory**: rows come from an iterator (`gen.Rows`) and are sent in batches as they are generated.
 - `RandomRef` draws an index in `[0, N)` of the target table with the row's generator, then maps it to an id through the plan.
 
 ### 5. Write — `internal/dialect`
 
-Each dialect implements the ports declared in `app/ports.go` (`SchemaReader`, `TableAdmin`, `RowWriter`). The interface below groups them to show the whole picture; in the code, `app` only sees the small interfaces it needs.
+Each dialect implements the ports declared in `app/ports.go`; `app` only sees these small interfaces:
 
 ```go
-type Dialect interface {
-    Name() string
-    Quote(ident string) string
+type SchemaReader interface {
+    ReadSchema(ctx context.Context) (*schema.Schema, error)
+}
 
-    // Loading
-    BeginLoad(ctx context.Context, tx Tx, tables []plan.Table) error // FK off, IDENTITY_INSERT…
-    NewWriter(ctx context.Context, tx Tx, t plan.Table) (BatchWriter, error)
-    EndLoad(ctx context.Context, tx Tx, tables []plan.Table) error   // setval, FK on
+type TableAdmin interface {
+    CountRows(ctx context.Context, table string) (int64, error)
+    MaxID(ctx context.Context, table, column string) (int64, error) // --append
+}
 
-    // Modes
-    CountRows(ctx context.Context, q Querier, table string) (int64, error)
-    MaxID(ctx context.Context, q Querier, table, pk string) (int64, error)
-    Truncate(ctx context.Context, tx Tx, tables []string) error
-
-    // Scaffold
-    Introspect(ctx context.Context, db *sql.DB) (*schema.Schema, error)
+type RowWriter interface {
+    // One transaction; fn gets a BatchWriter, the dialect commits if it returns nil.
+    Transaction(ctx context.Context, tables []string, fn func(BatchWriter) error) error
 }
 
 type BatchWriter interface {
-    Write(ctx context.Context, rows [][]any) error
-    Close(ctx context.Context) error
+    WriteBatch(ctx context.Context, table string, columns []string, rows [][]any) error
+    Truncate(ctx context.Context, tables []string) error // --truncate, dependents first
+}
+
+type Confirmer interface { // implemented by internal/terminal
+    ConfirmTruncate(ctx context.Context, tables []TableLoad) error
 }
 ```
 
-Planned implementations:
+What happens around the rows (identity inserts, sequence resets) stays inside `Transaction`, so `app` knows nothing of a database's quirks.
 
 | Dialect | Driver | Bulk insert |
 |---|---|---|
-| `mysql` | `go-sql-driver/mysql` | `INSERT … VALUES (…),(…)` split according to `max_allowed_packet` |
-| `postgres` | `jackc/pgx` | `COPY FROM` |
-| `sqlserver` | `microsoft/go-mssqldb` | bulk copy |
-| `sqlite` | `modernc.org/sqlite` (pure Go) | multi-row `INSERT` inside a transaction |
+| `mysql` | `go-sql-driver/mysql` | multi-row `INSERT`, split under 65,535 placeholders and half of `max_allowed_packet` |
+| `postgres` | `jackc/pgx` | `COPY … FROM STDIN (FORMAT csv)` |
+| `sqlserver` | `microsoft/go-mssqldb` | multi-row `INSERT` with `IDENTITY_INSERT` (bulk copy cannot keep explicit identity values) |
+| `sqlite` | `modernc.org/sqlite` (pure Go) | multi-row `INSERT`, under 32,000 parameters |
 
-The exact driver APIs will be checked during implementation.
+Helpers shared by the `database/sql` dialects live in `dialect/sqlutil`.
 
 ## Flow of a `load` command
 
 ```
 parse ─► compile ─► connect ─► introspect (columns, PK, JSON types)
       ─► mode check (empty tables / MAX(id) / truncate confirmation)
-      ─► plan ─► BEGIN ─► [truncate] ─► BeginLoad
+      ─► plan ─► BEGIN ─► [truncate]
       ─► for each table, in topological order: generate ═► write
-      ─► EndLoad ─► COMMIT
+      ─► reset sequences / identities (as the dialect needs) ─► COMMIT
 ```
 
 - **A single transaction** when the database allows it. Any error rolls everything back, and the database returns to its initial state.

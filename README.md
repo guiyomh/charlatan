@@ -59,6 +59,18 @@ git clone https://github.com/guiyomh/charlatan && cd charlatan
 task build        # writes bin/charlatan
 ```
 
+**Docker**: each release also publishes `ghcr.io/guiyomh/charlatan` (linux/amd64
+and linux/arm64). Mount your fixtures in `/work`:
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/guiyomh/charlatan:latest \
+  load fixtures/ --dsn postgres://app:secret@host.docker.internal:5432/shop
+```
+
+Inside the container, `localhost` is the container itself: reach a database on
+your machine with `host.docker.internal` (or `--network host` on Linux), or by
+its service name in Docker Compose.
+
 ## Quick start
 
 1. **Scaffold** fixtures from an existing schema. Charlatan reads the tables,
@@ -163,7 +175,7 @@ customer:
 Errors point at the file, line and column:
 
 ```console
-charlatan: error: plan: fixtures/orders.yaml:7:13: unknown generator {pirce}
+charlatan: error: fixtures/orders.yaml:7:13: unknown generator {pirce}
 ```
 
 The full syntax is described in the [specification](doc/v2/spec.md).

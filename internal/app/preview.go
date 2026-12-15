@@ -57,11 +57,11 @@ type SampleRow struct {
 func Preview(ctx context.Context, sources []fixture.Source, opts PreviewOptions) (*PreviewReport, error) {
 	set, err := fixture.Load(sources...)
 	if err != nil {
-		return nil, fmt.Errorf("load fixtures: %w", err)
+		return nil, err // fixture errors carry their file, line and column
 	}
 	p, err := plan.Build(set, plan.Options{Seed: opts.Seed, Now: opts.Now})
 	if err != nil {
-		return nil, fmt.Errorf("plan: %w", err)
+		return nil, err // plan errors carry their position or cycle path
 	}
 
 	report := &PreviewReport{Seed: opts.Seed}
