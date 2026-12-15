@@ -18,6 +18,7 @@ import (
 	"github.com/guiyomh/charlatan/internal/app"
 	"github.com/guiyomh/charlatan/internal/fixture"
 	"github.com/guiyomh/charlatan/internal/seed"
+	"github.com/guiyomh/charlatan/internal/terminal"
 )
 
 type loadCmd struct {
@@ -27,10 +28,48 @@ type loadCmd struct {
 	DryRun    bool     `help:"Generate everything and print a summary, without touching the database."`
 	Sample    int      `help:"Rows shown per table with --dry-run." default:"3"`
 	BatchSize int      `help:"Rows sent per insert." default:"1000"`
+	Append    bool     `help:"Add rows after the existing ones: ids start after MAX(id) of each table." xor:"mode"`
+	Truncate  bool     `help:"Empty the target tables before loading, after typing the database name to confirm." xor:"mode"`
+	Yes       bool     `help:"With --truncate, empty the tables without asking (CI, scripts)."`
+
+	// prompt is where --truncate asks for confirmation; tests leave it empty.
+	prompt prompt
+}
+
+// prompt is the terminal used to confirm --truncate.
+type prompt struct {
+	in          io.Reader
+	out         io.Writer
+	interactive bool
 }
 
 func (c *loadCmd) Run(ctx context.Context, kctx *kong.Context) error {
+	c.prompt = prompt{in: os.Stdin, out: kctx.Stderr, interactive: terminal.IsTerminal(os.Stdin)}
+
 	return c.run(ctx, kctx.Stdout)
+}
+
+func (c *loadCmd) options() (app.LoadOptions, error) {
+	opts := app.LoadOptions{Seed: c.Seed, BatchSize: c.BatchSize}
+	switch {
+	case c.Yes && !c.Truncate:
+		return opts, errors.New("--yes only applies to --truncate")
+	case c.Append:
+		opts.Mode = app.ModeAppend
+	case c.Truncate:
+		opts.Mode = app.ModeTruncate
+		target, name := describeTarget(c.DSN)
+		out := c.prompt.out
+		if out == nil {
+			out = io.Discard
+		}
+		opts.Confirm = &terminal.Confirmer{
+			In: c.prompt.in, Out: out, Interactive: c.prompt.interactive, AssumeYes: c.Yes,
+			Target: target, Name: name,
+		}
+	}
+
+	return opts, nil
 }
 
 func (c *loadCmd) run(ctx context.Context, out io.Writer) error {
@@ -51,11 +90,15 @@ func (c *loadCmd) run(ctx context.Context, out io.Writer) error {
 	if c.DSN == "" {
 		return errors.New("--dsn is required (or use --dry-run)")
 	}
+	opts, err := c.options()
+	if err != nil {
+		return err
+	}
 	db, err := openDatabase(ctx, c.DSN)
 	if err != nil {
 		return err
 	}
-	report, err := app.Load(ctx, sources, db, app.LoadOptions{Seed: c.Seed, BatchSize: c.BatchSize})
+	report, err := app.Load(ctx, sources, db, opts)
 	if err != nil {
 		return errors.Join(err, db.Close())
 	}
@@ -68,10 +111,21 @@ func (c *loadCmd) run(ctx context.Context, out io.Writer) error {
 
 func printLoad(w io.Writer, r *app.LoadReport) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	if len(r.Truncated) > 0 {
+		rows := 0
+		for _, t := range r.Truncated {
+			rows += t.Rows
+		}
+		fmt.Fprintf(tw, "Emptied %d tables (%d rows).\n", len(r.Truncated), rows)
+	}
 	fmt.Fprintf(tw, "Loaded %d rows in %s (seed %d).\n\n", r.Rows, r.Duration.Round(time.Millisecond), r.Seed)
-	fmt.Fprintln(tw, "#\tTABLE\tROWS")
+	fmt.Fprintln(tw, "#\tTABLE\tROWS\tIDS")
 	for i, t := range r.Tables {
-		fmt.Fprintf(tw, "%d\t%s\t%d\n", i+1, t.Name, t.Rows)
+		ids := "-"
+		if t.Rows > 0 {
+			ids = fmt.Sprintf("%d..%d", t.FirstID, t.FirstID+int64(t.Rows)-1)
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%d\t%s\n", i+1, t.Name, t.Rows, ids)
 	}
 	if err := tw.Flush(); err != nil {
 		return fmt.Errorf("print report: %w", err)

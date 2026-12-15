@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -58,4 +60,30 @@ func openDatabase(ctx context.Context, dsn string) (database, error) { //nolint:
 	default:
 		return nil, fmt.Errorf("unknown database %q: use mysql://, postgres://, sqlserver:// or sqlite://", scheme)
 	}
+}
+
+// describeTarget returns the database of a DSN without its password, and
+// the name to type to confirm --truncate.
+func describeTarget(dsn string) (target, name string) {
+	scheme, rest, _ := strings.Cut(dsn, "://")
+	if scheme == sqlite.Scheme {
+		file, _, _ := strings.Cut(rest, "?")
+
+		return "the SQLite file " + file, filepath.Base(file)
+	}
+
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return scheme + " database", scheme
+	}
+	name = strings.TrimPrefix(u.Path, "/")
+	if db := u.Query().Get("database"); db != "" { // sqlserver
+		name = db
+	}
+	if u.User != nil {
+		u.User = url.User(u.User.Username())
+	}
+	u.RawQuery, u.Path = "", "/"+name
+
+	return u.String(), name
 }

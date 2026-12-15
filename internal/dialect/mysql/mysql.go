@@ -110,19 +110,21 @@ func (d *DB) Transaction(ctx context.Context, _ []string, fn func(app.BatchWrite
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
-	if err := fn(&writer{db: d, tx: tx}); err != nil {
+	w := &writer{db: d, tx: tx}
+	if err := fn(w); err != nil {
 		return errors.Join(err, sqlutil.Rollback(tx))
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 
-	return nil
+	return d.resetAutoIncrement(ctx, w.truncated)
 }
 
 type writer struct {
-	db *DB
-	tx *sql.Tx
+	db        *DB
+	tx        *sql.Tx
+	truncated []string
 }
 
 // WriteBatch implements app.BatchWriter with multi-row INSERT statements.

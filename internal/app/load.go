@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,10 +18,26 @@ import (
 // DefaultBatchSize is the number of rows sent per insert when none is given.
 const DefaultBatchSize = 1000
 
+// Mode says how a load treats rows already in the target tables.
+type Mode int
+
+const (
+	// ModeEmpty refuses to load into tables that contain rows.
+	ModeEmpty Mode = iota
+	// ModeAppend numbers new rows after the largest id of each table.
+	ModeAppend
+	// ModeTruncate empties the target tables first, once Confirm approves it.
+	ModeTruncate
+)
+
 // LoadOptions tune a load.
 type LoadOptions struct {
 	Seed      uint64
 	BatchSize int
+	Mode      Mode
+	// Confirm approves emptying tables in ModeTruncate; without it, a
+	// truncate fails with ErrConfirmationRequired.
+	Confirm Confirmer
 }
 
 // LoadReport describes what was inserted.
@@ -30,16 +47,23 @@ type LoadReport struct {
 	Tables   []TableLoad
 	Rows     int
 	Duration time.Duration
+	// Truncated lists the tables emptied before the load, with the rows they held.
+	Truncated []TableLoad
 }
 
-// TableLoad is the number of rows inserted into a table.
+// TableLoad is a number of rows in a table.
 type TableLoad struct {
 	Name string
 	Rows int
+	// FirstID is the id of the first inserted row (after MAX(id) in ModeAppend).
+	FirstID int64
 }
 
 // ErrTableNotEmpty is returned when a target table already contains rows.
 var ErrTableNotEmpty = errors.New("target tables are not empty")
+
+// ErrConfirmationRequired is returned by a truncate that nobody approved.
+var ErrConfirmationRequired = errors.New("emptying tables needs a confirmation")
 
 // NotEmptyError lists the target tables that already contain rows.
 type NotEmptyError struct {
@@ -53,14 +77,15 @@ func (e *NotEmptyError) Error() string {
 	}
 
 	return "target tables are not empty: " + strings.Join(parts, ", ") +
-		"; charlatan assigns ids itself, so it only loads into empty tables"
+		"; charlatan assigns ids itself: use --append to add rows after the existing ones," +
+		" or --truncate to empty the tables first"
 }
 
 // Is makes errors.Is(err, ErrTableNotEmpty) work.
 func (e *NotEmptyError) Is(target error) bool { return target == ErrTableNotEmpty }
 
 // Load generates the fixtures and inserts them into db, in one transaction.
-// Target tables must be empty.
+// opts.Mode says what happens to rows already in the target tables.
 func Load(ctx context.Context, sources []fixture.Source, db Database, opts LoadOptions) (*LoadReport, error) {
 	start := time.Now()
 	if opts.BatchSize <= 0 {
@@ -78,30 +103,60 @@ func Load(ctx context.Context, sources []fixture.Source, db Database, opts LoadO
 	if err := validate(set, sch); err != nil {
 		return nil, err
 	}
-	p, err := plan.Build(set, plan.Options{
-		Seed:       opts.Seed,
-		PrimaryKey: func(table string) string { return sch.Table(table).PrimaryKey[0] },
-	})
+	primaryKey := func(table string) string { return sch.Table(table).PrimaryKey[0] }
+	tables := make([]string, len(set.Tables))
+	for i, t := range set.Tables {
+		tables[i] = t.Name
+	}
+
+	var offsets map[string]int64
+	if opts.Mode == ModeAppend {
+		if offsets, err = maxIDs(ctx, db, tables, primaryKey); err != nil {
+			return nil, err
+		}
+	}
+	p, err := plan.Build(set, plan.Options{Seed: opts.Seed, PrimaryKey: primaryKey, Offsets: offsets})
 	if err != nil {
 		return nil, fmt.Errorf("plan: %w", err)
 	}
-	if err := checkEmpty(ctx, db, p); err != nil {
-		return nil, err
-	}
-
-	report := &LoadReport{Seed: opts.Seed}
 	names := make([]string, len(p.Tables))
 	for i, t := range p.Tables {
 		names[i] = t.Name
 	}
+
+	report := &LoadReport{Seed: opts.Seed}
+	switch opts.Mode {
+	case ModeEmpty:
+		filled, err := countFilled(ctx, db, names)
+		if err != nil {
+			return nil, err
+		}
+		if len(filled) > 0 {
+			return nil, &NotEmptyError{Tables: filled}
+		}
+	case ModeTruncate:
+		if report.Truncated, err = confirmTruncate(ctx, db, names, opts.Confirm); err != nil {
+			return nil, err
+		}
+	case ModeAppend:
+	}
+
 	err = db.Transaction(ctx, names, func(w BatchWriter) error {
+		if opts.Mode == ModeTruncate {
+			// Dependents first, so foreign keys hold at every step.
+			reversed := slices.Clone(names)
+			slices.Reverse(reversed)
+			if err := w.Truncate(ctx, reversed); err != nil {
+				return fmt.Errorf("empty tables: %w", err)
+			}
+		}
 		for _, t := range p.Tables {
 			for _, b := range t.Blocks {
 				if err := writeBlock(ctx, w, p, b, opts.BatchSize); err != nil {
 					return err
 				}
 			}
-			report.Tables = append(report.Tables, TableLoad{Name: t.Name, Rows: t.Count})
+			report.Tables = append(report.Tables, TableLoad{Name: t.Name, Rows: t.Count, FirstID: t.ID(0)})
 			report.Rows += t.Count
 		}
 
@@ -148,22 +203,51 @@ func validate(set *fixture.Set, sch *schema.Schema) error {
 	return errors.Join(errs...)
 }
 
-func checkEmpty(ctx context.Context, db TableAdmin, p *plan.Plan) error {
+// countFilled returns the tables that contain rows, with their row counts.
+func countFilled(ctx context.Context, db TableAdmin, tables []string) ([]TableLoad, error) {
 	var filled []TableLoad
-	for _, t := range p.Tables {
-		n, err := db.CountRows(ctx, t.Name)
+	for _, t := range tables {
+		n, err := db.CountRows(ctx, t)
 		if err != nil {
-			return fmt.Errorf("count rows of %s: %w", t.Name, err)
+			return nil, fmt.Errorf("count rows of %s: %w", t, err)
 		}
 		if n > 0 {
-			filled = append(filled, TableLoad{Name: t.Name, Rows: int(n)})
+			filled = append(filled, TableLoad{Name: t, Rows: int(n)})
 		}
 	}
-	if len(filled) > 0 {
-		return &NotEmptyError{Tables: filled}
+
+	return filled, nil
+}
+
+// confirmTruncate asks to empty the target tables that contain rows; there
+// is nothing to confirm when they are all empty.
+func confirmTruncate(ctx context.Context, db TableAdmin, tables []string, confirm Confirmer) ([]TableLoad, error) {
+	filled, err := countFilled(ctx, db, tables)
+	if err != nil || len(filled) == 0 {
+		return nil, err
+	}
+	if confirm == nil {
+		return nil, ErrConfirmationRequired
+	}
+	if err := confirm.ConfirmTruncate(ctx, filled); err != nil {
+		return nil, fmt.Errorf("truncate: %w", err)
 	}
 
-	return nil
+	return filled, nil
+}
+
+// maxIDs returns the largest id of each table, for ModeAppend.
+func maxIDs(ctx context.Context, db TableAdmin, tables []string, primaryKey func(string) string) (map[string]int64, error) {
+	offsets := make(map[string]int64, len(tables))
+	for _, t := range tables {
+		n, err := db.MaxID(ctx, t, primaryKey(t))
+		if err != nil {
+			return nil, fmt.Errorf("read the largest id of %s: %w", t, err)
+		}
+		offsets[t] = n
+	}
+
+	return offsets, nil
 }
 
 func writeBlock(ctx context.Context, w BatchWriter, p *plan.Plan, b *plan.Block, size int) error {

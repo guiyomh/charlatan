@@ -49,7 +49,9 @@ func Generate(p *plan.Plan, b *plan.Block, i int) (Row, error) {
 	current := b.Series.Current(i)
 
 	for c, e := range b.Exprs {
-		src := seed.Source(p.Seed, b.Table.Name, b.Columns[c], index)
+		// Seeded by the row's position in the table, not in this load: in
+		// append mode, new rows get new values (no duplicate emails).
+		src := seed.Source(p.Seed, b.Table.Name, b.Columns[c], int(row.ID-1))
 		v, err := e.Eval(&expr.Context{
 			Rand:    rand.New(src), // shares the stream with the faker
 			Faker:   gofakeit.NewFaker(src, false),

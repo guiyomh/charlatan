@@ -26,25 +26,31 @@ CREATE TABLE pair (a INTEGER, b INTEGER, PRIMARY KEY (b, a));
 
 func open(t *testing.T) *sqlite.DB {
 	t.Helper()
+	db, _ := openWith(t, ddl)
+
+	return db
+}
+
+// openWith creates a database from script and returns it with a plain connection.
+func openWith(t *testing.T, script string) (db *sqlite.DB, raw *sql.DB) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.ExecContext(t.Context(), ddl); err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
+	t.Cleanup(func() { _ = raw.Close() })
+	if _, err := raw.ExecContext(t.Context(), script); err != nil {
 		t.Fatal(err)
 	}
 
-	db, err := sqlite.Open("sqlite://" + path)
+	db, err = sqlite.Open("sqlite://" + path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	return db
+	return db, raw
 }
 
 func TestReadSchema(t *testing.T) {
@@ -152,5 +158,39 @@ func TestOpenRejectsOtherSchemes(t *testing.T) {
 		if _, err := sqlite.Open(dsn); err == nil {
 			t.Errorf("Open(%q) should fail", dsn)
 		}
+	}
+}
+
+func TestTruncateResetsAutoincrement(t *testing.T) {
+	t.Parallel()
+	db, raw := openWith(t, `
+CREATE TABLE parent (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);
+CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id));
+INSERT INTO parent (name) VALUES ('a'), ('b'), ('c');
+INSERT INTO child (parent_id) VALUES (3);`)
+	ctx := t.Context()
+
+	err := db.Transaction(ctx, nil, func(w app.BatchWriter) error {
+		if err := w.Truncate(ctx, []string{"child", "parent"}); err != nil {
+			return err
+		}
+
+		return w.WriteBatch(ctx, "parent", []string{"id", "name"}, [][]any{{int64(1), "x"}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.MaxID(ctx, "parent", "id"); err != nil || n != 1 {
+		t.Errorf("MaxID = %d, %v; want 1", n, err)
+	}
+	res, err := raw.ExecContext(ctx, `INSERT INTO parent (name) VALUES ('next')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := res.LastInsertId(); id != 2 {
+		t.Errorf("next AUTOINCREMENT id = %d, want 2 (counter reset)", id)
+	}
+	if n, err := db.CountRows(ctx, "child"); err != nil || n != 0 {
+		t.Errorf("child rows = %d, %v; want 0", n, err)
 	}
 }
