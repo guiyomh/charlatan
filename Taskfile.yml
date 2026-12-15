@@ -38,12 +38,13 @@ tasks:
       - go tool cover -func=coverage.out | tail -n 1
 
   test:integration:
-    desc: Run unit and integration tests (requires Docker)
+    desc: Run unit and integration tests with coverage (requires Docker)
     preconditions:
       - sh: docker info >/dev/null 2>&1
         msg: Docker must be running for integration tests.
     cmds:
-      - go test -race -count=1 -tags=integration ./...
+      - go test -race -count=1 -tags=integration -coverpkg=./... -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out | tail -n 1
 
   lint:
     desc: Lint and check formatting with golangci-lint

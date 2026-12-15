@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Tidy, lint, vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: go-task/setup-task@v2
+      - run: task tidy:check
+      - run: task lint
+      - run: task vuln
+
+  test:
+    name: Tests (SQLite, PostgreSQL, MySQL, SQL Server)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Codecov upload through OIDC, no token to manage
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: go-task/setup-task@v2
+      # Unit and integration tests: testcontainers starts the databases on
+      # the runner's Docker.
+      - run: task test:integration
+      - uses: codecov/codecov-action@v7
+        with:
+          files: coverage.out
+          use_oidc: true
+          # Pull requests from forks get no OIDC token: their upload fails,
+          # the tests above still decide.
+          fail_ci_if_error: false
