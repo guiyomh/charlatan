@@ -1,0 +1,178 @@
+# Charlatan v2 — Specification
+
+A complete rewrite of Charlatan, starting from a blank slate on the `v2` branch.
+
+## Goals
+
+1. **Deterministic data**: the same seed (`--seed`) and the same YAML files produce exactly the same data, ids included, on every run. Tests can therefore make reliable assertions.
+2. **High volume**: load anything from a few rows to millions (pagination tests, performance tests), using bulk inserts.
+3. **Language-agnostic**: a CLI shipped as a single binary (goreleaser) and a Docker image, usable from PHP, Node, Go… in a test script, a Makefile or CI.
+
+## Supported databases
+
+- MySQL / MariaDB
+- PostgreSQL
+- SQL Server (Microsoft)
+- SQLite (pure-Go driver, no CGO: the binary stays self-contained)
+
+Each database has a **dialect** that handles:
+
+| | MySQL | PostgreSQL | SQL Server | SQLite |
+|---|---|---|---|---|
+| Identifier quoting | `` `col` `` | `"col"` | `[col]` | `"col"` |
+| Bulk insert | multi-row `INSERT` | `COPY` | bulk copy | multi-row `INSERT` inside a transaction |
+| Tool-assigned ids | direct | direct, then sequence reset (`setval`) | `SET IDENTITY_INSERT ON` | direct |
+| Constraints during load | `FOREIGN_KEY_CHECKS=0` (optional) | topological order | topological order | `PRAGMA foreign_keys=OFF` (optional) |
+
+## Design principles
+
+- **Ids are computed by the tool.** Primary keys are assigned by Charlatan (1, 2, 3…, in declaration order) instead of being read back after each insert. References are therefore resolved before touching the database, which enables bulk inserts and guarantees determinism.
+- **Reproducible generation.** A pseudo-random generator is derived from the global seed and the row identity (table + index). Adding a table does not change the data of the others.
+- **Topological sort of tables** based on references, with cycle detection (clear error). It replaces the v1 binary tree.
+- **Streaming.** Rows are generated and sent in batches (1,000 by default), without keeping everything in memory.
+
+## YAML format
+
+We keep the alice-style syntax from v1:
+
+```yaml
+customer:
+  customer_tpl (template):
+    first_name: '{firstname}'
+    last_name: '{lastname}'
+  customer_{1..10000} (extends customer_tpl):
+    email: '{email}'
+
+order:
+  order_{1..50000}:
+    customer_id: '@customer_*'     # a randomly picked customer (deterministic)
+    total: '{price:1,500}'
+    created_at: '{date}'
+```
+
+- `(template)` / `(extends tpl)`: field inheritance.
+- `{1..N}` and `{a,b,c}`: series; `{current}` yields the value of the current iteration.
+- `{function:args}`: gofakeit generators.
+- `@record_id`: reference to a specific row (replaced by its id).
+- `@prefix_*`: reference to a `prefix_…` row **picked at random, deterministically** thanks to the seed.
+- `{min..max per table}`: per-parent cardinality (see below); `@parent` yields the id of the current parent row.
+- Files are read separately and then merged, not concatenated as raw text: a table can be spread across several files.
+
+### Per-parent cardinality
+
+To control the number of children per parent row, declare the rule in the child table's block:
+
+```yaml
+customer:
+  customer_{1..10000}:
+    email: '{email}'
+
+order:
+  order_{0..5 per customer}:      # 0 to 5 orders for each customer
+    customer_id: '@parent'        # id of the current customer
+    total: '{price:1,500}'
+    created_at: '{date}'
+```
+
+How it works:
+
+1. Charlatan walks through the `customer` rows in declaration order.
+2. For each customer, a generator derived from the seed and the customer's identity draws a number between `min` and `max`.
+3. It generates that many rows from the block, replacing `@parent` with the customer's id.
+4. Generated rows are numbered sequentially (`order_1`, `order_2`…), and `{current}` holds that number.
+
+The total number of rows therefore depends on the draw, and the same seed always gives the same distribution. The block accepts `(extends tpl)`. The parent must be a table declared in the fixtures; the dependency is taken into account by the topological sort.
+
+The two ways to link tables:
+
+| Syntax | What you set | Result |
+|---|---|---|
+| `@customer_*` | the total number of orders | each order points to a random customer |
+| `{0..5 per customer}` + `@parent` | the bounds per customer | the total follows from the draw |
+
+### JSON columns
+
+A JSON column is written as a nested YAML object or list. Generators and references work at any level:
+
+```yaml
+customer:
+  customer_{1..1000}:
+    email: '{email}'
+    preferences:                 # JSON / JSONB column
+      newsletter: '{bool}'
+      language: '{randomstring:[fr,en,es]}'
+      theme: dark                # fixed value
+    addresses:                   # fixed list of 2 items
+      - street: '{street}'
+        city: '{city}'
+        zip: '{zip}'
+      - street: '{street}'
+        city: '{city}'
+        zip: '{zip}'
+    tags:                        # variable-size list: 1 to 3 items
+      '{1..3}x': '{word}'
+```
+
+Result for `preferences`: `{"newsletter": true, "language": "fr", "theme": "dark"}`.
+
+Rules:
+
+- **A nested value (object or list) is serialized to JSON** at insert time. A scalar value is never implicitly converted to JSON.
+- **Types are preserved.** A generator that returns a boolean or a number (`{bool}`, `{number:1,10}`) yields a JSON boolean or number, not a string. Fixed values follow YAML typing (`true`, `42`, `"42"`).
+- **A variable-size list** is written `'{min..max}x': <item>`. Its size is drawn using the seed, and the item can be a scalar or an object.
+- **`@ref` inside JSON** is replaced by the id of the referenced row, with the same dependency for the topological sort.
+
+How it is sent to each database:
+
+| Database | Column type | Sent as |
+|---|---|---|
+| PostgreSQL | `json` / `jsonb` | JSON string, cast with `::jsonb` if needed |
+| MySQL | `JSON` | JSON string |
+| SQL Server | `NVARCHAR(MAX)` (or `json` on recent versions) | JSON string |
+| SQLite | `TEXT` (`json_*` functions) | JSON string |
+
+## Commands
+
+```
+charlatan load <paths...> --dsn <dsn> [--seed N] [--batch-size N] [--truncate [--yes] | --append] [--dry-run]
+charlatan scaffold --dsn <dsn> [--tables a,b] [-o fixtures.yaml]
+```
+
+- `--dsn`: `mysql://…`, `postgres://…`, `sqlserver://…` or `sqlite://path.db`; the dialect is inferred from the URL scheme.
+- `--seed`: seed (fixed default value, so runs are deterministic without specifying anything).
+- `--dry-run`: prints the SQL or statistics without writing anything.
+
+### Load modes
+
+Since ids are assigned by Charlatan, loading into a table that already contains rows would cause key conflicts. Three behaviors:
+
+| Mode | Behavior |
+|---|---|
+| default | checks that the target tables are empty; otherwise, fails with an error listing the non-empty tables and suggesting `--append` or `--truncate` |
+| `--append` | reads `MAX(id)` of each table at startup and numbers new rows after it. Data stays deterministic for the same initial state. `@x` references only target rows generated by this load |
+| `--truncate` | empties the target tables before loading, then resets identity counters |
+
+`--append` and `--truncate` are mutually exclusive.
+
+**Confirmation for `--truncate`.** Before emptying anything, Charlatan shows the target database (host and name, without the password), the list of tables and their row counts, then asks the user to type the database name to confirm. Without an interactive terminal (CI, script), `--yes` is required; otherwise the command fails without emptying anything. Tables are emptied in reverse dependency order, in the same transaction as the load when the database allows it.
+
+### `scaffold`
+
+Reads the database schema (`information_schema`, or `PRAGMA table_info` / `foreign_key_list` for SQLite) and generates a starter YAML:
+
+- one entry per table, ordered by dependencies;
+- a generator guessed for each column, based on its name (`email`, `first_name`, `phone`, `*_at`…) then its type (`VARCHAR(n)`, `INT`, `DECIMAL`, `DATETIME`, `BOOL`…);
+- foreign keys turned into `@table_*`;
+- JSON columns initialized with an empty `{}` object to fill in;
+- auto-increment columns and columns with a default value skipped.
+
+## Out of scope (for now)
+
+- A public Go library (the code stays in `internal/`).
+- Same-rank references (`@customer_{current}`), beyond what `{current}` already provides.
+- Oracle (driver depends on Oracle client libraries, specific identity handling).
+
+## Tests
+
+- Unit tests: parsing, series, templates, topological sort, determinism (same seed → same bytes).
+- Integration tests on MySQL, PostgreSQL and SQL Server via testcontainers; SQLite on a temporary file.
