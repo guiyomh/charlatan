@@ -50,9 +50,16 @@ Loaded 3510 rows in 10ms (seed 42).
 
 ## Install
 
-Binaries for Linux, macOS and Windows will be attached to each
-[release](https://github.com/guiyomh/charlatan/releases) from v2.0.0 on. Until
-then, build from source (Go 1.27+ and [Task](https://taskfile.dev)):
+**Homebrew** (macOS, Linux):
+
+```bash
+brew install --cask guiyomh/tap/charlatan
+```
+
+**Binaries** for Linux, macOS and Windows (amd64, arm64) are attached to each
+[release](https://github.com/guiyomh/charlatan/releases), with checksums.
+
+**From source** (Go 1.27.5+ and [Task](https://taskfile.dev)):
 
 ```bash
 git clone https://github.com/guiyomh/charlatan && cd charlatan

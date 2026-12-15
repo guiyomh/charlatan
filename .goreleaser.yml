@@ -66,10 +66,20 @@ snapshot:
 
 homebrew_casks:
   - name: charlatan
+    # brew install --cask guiyomh/tap/charlatan
     repository:
       owner: guiyomh
-      name: charlatan
-      branch: homebrew
+      name: homebrew-tap
+      branch: main
+      # The workflow token cannot write to another repository.
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    hooks:
+      post:
+        # The binary is not notarized: without this, macOS Gatekeeper blocks it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/charlatan"]
+          end
     homepage: https://github.com/guiyomh/charlatan
     description: Expressive, deterministic fixtures generator for SQL databases.
     license: AGPL-3.0-or-later
