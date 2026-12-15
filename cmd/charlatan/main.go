@@ -18,8 +18,9 @@ var (
 )
 
 type cli struct {
-	Load    loadCmd    `cmd:"" help:"Load fixtures into a database (or preview them with --dry-run)."`
-	Version versionCmd `cmd:"" help:"Print the version and exit."`
+	Load     loadCmd     `cmd:"" help:"Load fixtures into a database (or preview them with --dry-run)."`
+	Scaffold scaffoldCmd `cmd:"" help:"Read a database schema and write starter fixtures for it."`
+	Version  versionCmd  `cmd:"" help:"Print the version and exit."`
 }
 
 type versionCmd struct{}

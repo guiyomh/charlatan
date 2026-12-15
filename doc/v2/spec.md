@@ -136,7 +136,7 @@ How it is sent to each database:
 
 ```
 charlatan load <paths...> --dsn <dsn> [--seed N] [--batch-size N] [--truncate [--yes] | --append] [--dry-run]
-charlatan scaffold --dsn <dsn> [--tables a,b] [-o fixtures.yaml]
+charlatan scaffold --dsn <dsn> [--tables a,b] [--rows N] [-o fixtures.yaml [--force]]
 ```
 
 - `--dsn`: `mysql://…`, `postgres://…`, `sqlserver://…` or `sqlite://path.db`; the dialect is inferred from the URL scheme.
@@ -174,7 +174,11 @@ Reads the database schema (`information_schema`, or `PRAGMA table_info` / `forei
 - a generator guessed for each column, based on its name (`email`, `first_name`, `phone`, `*_at`…) then its type (`VARCHAR(n)`, `INT`, `DECIMAL`, `DATETIME`, `BOOL`…);
 - foreign keys turned into `@table_*`;
 - JSON columns initialized with an empty `{}` object to fill in;
-- auto-increment columns and columns with a default value skipped.
+- auto-increment columns and columns with a default value skipped;
+- dates generated between fixed bounds (`{daterange:…}`), since `{date}` depends on the current year;
+- what cannot be guessed left as a comment: self references, composite foreign keys, references to tables outside `--tables`, tables without a single-column primary key, unknown types (a `TODO` when the column is required).
+
+The output loads as is (`--rows` rows per table, 10 by default): it is a starting point to review, not a finished fixture.
 
 ## Out of scope (for now)
 
