@@ -2,8 +2,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 
 	"github.com/alecthomas/kong"
 )
@@ -16,6 +18,7 @@ var (
 )
 
 type cli struct {
+	Load    loadCmd    `cmd:"" help:"Load fixtures into a database (or preview them with --dry-run)."`
 	Version versionCmd `cmd:"" help:"Print the version and exit."`
 }
 
@@ -30,11 +33,16 @@ func (versionCmd) Run(ctx *kong.Context) error {
 }
 
 func main() {
-	ctx := kong.Parse(&cli{},
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	kctx := kong.Parse(&cli{},
 		kong.Name("charlatan"),
 		kong.Description("Expressive, deterministic fixtures generator for SQL databases."),
 		kong.UsageOnError(),
 		kong.Writers(os.Stdout, os.Stderr),
+		kong.BindTo(ctx, (*context.Context)(nil)),
+		defaultVars,
 	)
-	ctx.FatalIfErrorf(ctx.Run())
+	kctx.FatalIfErrorf(kctx.Run())
 }

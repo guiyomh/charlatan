@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/alecthomas/kong"
+
+	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/fixture"
+	"github.com/guiyomh/charlatan/internal/seed"
+)
+
+type loadCmd struct {
+	Paths  []string `arg:"" name:"path" help:"Fixture files or directories." type:"path"`
+	DSN    string   `help:"Database URL: mysql://…, postgres://…, sqlserver://… or sqlite://path.db." env:"CHARLATAN_DSN"`
+	Seed   uint64   `help:"Seed for the generated data; the same seed always gives the same data." default:"${default_seed}"`
+	DryRun bool     `help:"Generate everything and print a summary, without touching the database."`
+	Sample int      `help:"Rows shown per table with --dry-run." default:"3"`
+}
+
+var errNotImplemented = errors.New("loading into a database is not implemented yet: use --dry-run")
+
+func (c *loadCmd) Run(ctx context.Context, kctx *kong.Context) error {
+	if !c.DryRun {
+		if c.DSN == "" {
+			return errors.New("--dsn is required (or use --dry-run)")
+		}
+
+		return errNotImplemented
+	}
+
+	sources, err := sourcesFromPaths(c.Paths)
+	if err != nil {
+		return err
+	}
+	report, err := app.Preview(ctx, sources, app.PreviewOptions{Seed: c.Seed, Sample: c.Sample})
+	if err != nil {
+		return err
+	}
+
+	return printPreview(kctx.Stdout, report)
+}
+
+// sourcesFromPaths turns command-line paths into fixture sources.
+func sourcesFromPaths(paths []string) ([]fixture.Source, error) {
+	sources := make([]fixture.Source, 0, len(paths))
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, fmt.Errorf("fixtures: %w", err)
+		}
+		display := relativeToCwd(p)
+		if info.IsDir() {
+			sources = append(sources, fixture.Source{FS: os.DirFS(p), Root: ".", Display: display})
+
+			continue
+		}
+		sources = append(sources, fixture.Source{
+			FS:      os.DirFS(filepath.Dir(p)),
+			Root:    filepath.Base(p),
+			Display: filepath.ToSlash(filepath.Dir(display)),
+		})
+	}
+
+	return sources, nil
+}
+
+func relativeToCwd(p string) string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return p
+	}
+	if rel, err := filepath.Rel(wd, p); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+
+	return filepath.ToSlash(p)
+}
+
+func printPreview(w io.Writer, r *app.PreviewReport) error {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintf(tw, "Dry run (seed %d): nothing was written.\n\n", r.Seed)
+	fmt.Fprintln(tw, "#\tTABLE\tROWS")
+	for i, t := range r.Tables {
+		fmt.Fprintf(tw, "%d\t%s\t%d\n", i+1, t.Name, t.Rows)
+	}
+	fmt.Fprintf(tw, "\t%s\t%d\n", "total", r.Rows)
+	if err := tw.Flush(); err != nil {
+		return fmt.Errorf("print preview: %w", err)
+	}
+
+	for _, t := range r.Tables {
+		if len(t.Sample) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "\n%s (first %d rows)\n", t.Name, len(t.Sample))
+		for _, s := range t.Sample {
+			obj := make(map[string]any, len(s.Columns)+1)
+			obj[t.PrimaryKey] = s.ID
+			for i, c := range s.Columns {
+				obj[c] = s.Values[i]
+			}
+			data, err := json.Marshal(obj)
+			if err != nil {
+				return fmt.Errorf("print %s: %w", s.Name, err)
+			}
+			fmt.Fprintf(w, "  %s  %s\n", s.Name, data)
+		}
+	}
+
+	_, err := fmt.Fprintf(w, "\nDigest: %s\n", r.Digest)
+	if err != nil {
+		return fmt.Errorf("print preview: %w", err)
+	}
+
+	return nil
+}
+
+var defaultVars = kong.Vars{"default_seed": strconv.FormatUint(seed.Default, 10)}

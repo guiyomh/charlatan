@@ -51,6 +51,7 @@ linters:
             - "**/internal/expr/**"
             - "**/internal/plan/**"
             - "**/internal/gen/**"
+            - "**/internal/seed/**"
           deny:
             - pkg: database/sql
               desc: the core does no I/O
@@ -104,8 +105,18 @@ linters:
     ireturn:
       allow:
         - error
+        - empty # expressions evaluate to any (string, number, JSON…)
         - stdlib
         - generic
+
+    gosec:
+      excludes:
+        - G404 # math/rand is intended: generation must be reproducible from a seed
+
+    wrapcheck:
+      # Errors from our own packages already carry context (file, line, table…).
+      ignore-package-globs:
+        - github.com/guiyomh/charlatan/*
 
     sloglint:
       kv-only: true
@@ -135,7 +146,7 @@ linters:
       - std-error-handling
     rules:
       # forbidigo only guards the pure core.
-      - path-except: internal/(fixture|expr|plan|gen)/
+      - path-except: internal/(fixture|expr|plan|gen|seed)/
         linters:
           - forbidigo
       - path: _test\.go

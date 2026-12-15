@@ -16,7 +16,7 @@ YAML ──► 1. Parse ──► 2. Compile ──► 3. Plan ──► 4. Gene
 
 ### 1. Parse — `internal/fixture`
 
-- Reads each YAML file separately (`yaml.v3`, keeping positions for errors such as `fixtures/order.yaml:12:5`).
+- Reads each YAML file separately (`go.yaml.in/yaml/v3`, keeping positions for errors such as `fixtures/order.yaml:12:5`).
 - Merges tables declared across several files; two blocks with the same name are an error.
 - Resolves `(template)` and `(extends tpl)`.
 - Produces, for each table, a list of **blocks**: a name (`order_{1..100}`), a series shape (single, range, list, `per parent`) and raw fields.
@@ -55,7 +55,7 @@ The plan only holds counts, ranges and compiled expressions: **its size does not
 
 ### 4. Generate — `internal/gen`
 
-- Each row has **its own random generator**, seeded with `hash(seed, table, index)` (SplitMix64 → PCG). A gofakeit faker is built on that source.
+- Each cell has **its own random generator**, seeded with `hash(seed, table, column, index)` (FNV-1a + SplitMix64 → PCG, package `seed`). A gofakeit faker is built on that source, so adding a column does not change the others either.
 - This gives three guarantees:
   - **strong determinism**: adding a table, changing `--batch-size` or the number of workers changes no data;
   - **parallelism**: N workers generate index slices, and a reorderer emits batches in order;
@@ -135,7 +135,8 @@ internal/
   fixture/              core: YAML parsing (from an fs.FS), merging, templates
   expr/                 core: expression compilation and evaluation
   plan/                 core: graph, topological sort, counts, ids, symbols
-  gen/                  core: per-row randomness, workers, batches
+  gen/                  core: row generation
+  seed/                 core: per-cell random generators derived from the seed
   app/
     load.go             Load(ctx, deps, opts)      — writes
     preview.go          Preview(ctx, deps, opts)   — read-only
@@ -152,7 +153,7 @@ What we **don't do**: no command bus, no generic handlers, no domain events, no 
 
 | Package | May import | May not import |
 |---|---|---|
-| core (`fixture`, `expr`, `plan`, `gen`) | stdlib, `yaml.v3`, `gofakeit`, upstream core packages | `database/sql`, `net/…`, `os/exec`, `app`, `dialect`, `terminal`, `cmd` |
+| core (`fixture`, `expr`, `plan`, `gen`, `seed`) | stdlib, `go.yaml.in/yaml/v3`, `gofakeit`, upstream core packages | `database/sql`, `net/…`, `os/exec`, `app`, `dialect`, `terminal`, `cmd` |
 | `app` | core, `schema` | `dialect`, `terminal`, SQL drivers, `cmd` |
 | `dialect/*`, `terminal` | `app` (for the ports), `schema`, drivers | `cmd` |
 | `cmd/charlatan` | everything | — |

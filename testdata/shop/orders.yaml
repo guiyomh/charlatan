@@ -1,0 +1,12 @@
+order:
+  order_{0..5 per customer}:
+    customer_id: '@parent'
+    seller_id: '@seller_*'
+    reference: 'ORD-{current}'
+    total: '{price:1,500}'
+    created_at: '{date}'
+
+seller:
+  seller_{alice,bob}:
+    name: '{current}'
+    manager_id: '@customer_william'

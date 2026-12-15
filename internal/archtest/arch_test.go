@@ -42,7 +42,7 @@ var drivers = []string{
 }
 
 func isCore(rel string) bool {
-	for _, p := range []string{"internal/fixture", "internal/expr", "internal/plan", "internal/gen"} {
+	for _, p := range []string{"internal/fixture", "internal/expr", "internal/plan", "internal/gen", "internal/seed"} {
 		if rel == p || strings.HasPrefix(rel, p+"/") {
 			return true
 		}
