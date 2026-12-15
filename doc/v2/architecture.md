@@ -240,7 +240,9 @@ v2 targets the **latest stable Go release** (1.27 at the time of writing). It ke
 
 ### Module and tooling
 
-- `go.mod` with `go 1.27`. Dev tools (golangci-lint, goreleaser…) are declared with the `tool` directive and run via `go tool …`, without a `tools.go` file.
+- `go.mod` with `go 1.27`. Dev tools (golangci-lint, govulncheck) are declared with the `tool` directive in a **separate `tools/go.mod`**, so their many dependencies never leak into the project's module, and run via `go tool -modfile=tools/go.mod …`. goreleaser runs from its GitHub Action (or a local install), as it is too heavy to pin there.
+- **[Task](https://taskfile.dev)** (`Taskfile.yml`) is the task runner: `task lint`, `task test`, `task test:integration`, `task vuln`, `task build`, and `task ci`, which runs exactly what CI runs.
+- Dependabot keeps both modules and the GitHub Actions up to date.
 - **golangci-lint v2** with `gofumpt`, `goimports`, `errorlint`, `wrapcheck`, `contextcheck`, `sloglint`, `usestdlibvars`, `modernize`, `gosec`.
 - `go vet` and `govulncheck` in CI.
 

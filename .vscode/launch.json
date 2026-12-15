@@ -11,16 +11,7 @@
       "mode": "debug",
       "cwd": "${workspaceFolder}",
       "program": "cmd/charlatan/",
-      "args": [
-        "load",
-        "-u",
-        "fixtures_user",
-        "-p",
-        "fixtures_pass",
-        "-d",
-        "fixtures",
-        "./example/fixtures/fixtures3.yaml"
-      ]
+      "args": ["version"]
     }
   ]
 }

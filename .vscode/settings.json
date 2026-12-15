@@ -1,9 +1,21 @@
-// https://hackandsla.sh/posts/2020-07-12-golang-integration-testing/
 {
-  "licenser.author": "Guillaume Camus <guillaume.camus@gmail.com>",
-  "licenser.license": "AGPLv3",
-  "licenser.projectName": "Charlatan",
-  "licenser.disableAutoHeaderInsertion": true,
-  "licenser.disableAutoSave": true,
-  "go.buildTags": "test"
+  "go.buildTags": "integration",
+  "go.lintTool": "golangci-lint",
+  "go.lintFlags": ["--fast-only"],
+  "gopls": {
+    "formatting.gofumpt": true
+  },
+  "workbench.colorCustomizations": {
+    "activityBar.background": "#594905",
+    "titleBar.activeBackground": "#7D6607",
+    "titleBar.activeForeground": "#FEFBEC",
+    "titleBar.inactiveBackground": "#594905",
+    "titleBar.inactiveForeground": "#FEFBEC",
+    "statusBar.background": "#594905",
+    "statusBar.foreground": "#FEFBEC",
+    "statusBar.debuggingBackground": "#594905",
+    "statusBar.debuggingForeground": "#FEFBEC",
+    "statusBar.noFolderBackground": "#594905",
+    "statusBar.noFolderForeground": "#FEFBEC"
+  }
 }
