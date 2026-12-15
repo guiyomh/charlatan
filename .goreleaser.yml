@@ -1,42 +1,89 @@
+# https://goreleaser.com
+version: 2
+
 project_name: charlatan
+
+before:
+  hooks:
+    - go mod tidy -diff
+
 builds:
-  - id: "charlatan"
+  - id: charlatan
+    main: ./cmd/charlatan
+    binary: charlatan
     env:
       - CGO_ENABLED=0
     goos:
       - linux
       - darwin
+      - windows
     goarch:
       - amd64
-    main: ./cmd/charlatan/
-    binary: charlatan
-    tags:
-      - static
+      - arm64
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }} -X main.date={{ .CommitDate }}
+
 archives:
   - id: charlatan
-    name_template: "{{ .Binary }}_{{ .Os }}_{{ .Arch }}"
-    builds:
+    ids:
       - charlatan
-    format: binary
-brews:
-  - 
-    name: charlatan
-    tap:
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+dockers_v2:
+  - images:
+      - ghcr.io/guiyomh/charlatan
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: Deterministic fixtures for SQL databases.
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: AGPL-3.0-or-later
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+homebrew_casks:
+  - name: charlatan
+    repository:
       owner: guiyomh
       name: charlatan
       branch: homebrew
+    homepage: https://github.com/guiyomh/charlatan
+    description: Expressive, deterministic fixtures generator for SQL databases.
+    license: AGPL-3.0-or-later
+
 release:
   github:
     owner: guiyomh
     name: charlatan
-checksum:
-  name_template: "checksums.txt"
-snapshot:
-  name_template: "{{ .Tag }}-next"
+
 changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
+      - "^docs"
+      - "^test"
+      - "^chore"
       - "^Merge branch"

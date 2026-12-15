@@ -1,7 +1,0 @@
-phone:
-    phone_{bob,harry,george}:
-        number: '{phone}'
-        user_id: '@user_{current}'
-    phone_2_{bob,george}:
-        number: '{phone}'
-        user_id: '@user_{current}'

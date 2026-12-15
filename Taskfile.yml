@@ -1,0 +1,123 @@
+# https://taskfile.dev
+version: "3"
+
+vars:
+  BIN: bin/charlatan
+  # Dev tools are pinned in tools/go.mod, kept apart from the project's dependencies.
+  TOOL: go tool -modfile=tools/go.mod
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo none
+  LDFLAGS: -s -w -X main.version={{.VERSION}} -X main.commit={{.COMMIT}} -X main.date={{now | date "2006-01-02T15:04:05Z07:00"}}
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  build:
+    desc: Build the charlatan binary into bin/
+    sources: ["**/*.go", go.mod, go.sum]
+    generates: ["{{.BIN}}"]
+    env:
+      CGO_ENABLED: "0"
+    cmds:
+      - go build -trimpath -ldflags '{{.LDFLAGS}}' -o {{.BIN}} ./cmd/charlatan
+
+  run:
+    desc: "Run charlatan with arguments (task run -- version)"
+    cmds:
+      - go run ./cmd/charlatan {{.CLI_ARGS}}
+
+  test:
+    desc: Run unit tests with the race detector and coverage
+    cmds:
+      - go test -race -count=1 -coverpkg=./... -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out | tail -n 1
+
+  test:integration:
+    desc: Run unit and integration tests with coverage (requires Docker)
+    preconditions:
+      - sh: docker info >/dev/null 2>&1
+        msg: Docker must be running for integration tests.
+    cmds:
+      - go test -race -count=1 -tags=integration -coverpkg=./... -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out | tail -n 1
+
+  lint:
+    desc: Lint and check formatting with golangci-lint
+    cmds:
+      - "{{.TOOL}} golangci-lint run ./..."
+
+  lint:fix:
+    desc: Lint and apply automatic fixes
+    cmds:
+      - "{{.TOOL}} golangci-lint run --fix ./..."
+
+  fmt:
+    desc: Format code (gofumpt, goimports)
+    cmds:
+      - "{{.TOOL}} golangci-lint fmt ./..."
+
+  vuln:
+    desc: Check dependencies for known vulnerabilities
+    cmds:
+      - "{{.TOOL}} govulncheck ./..."
+
+  tidy:
+    desc: Tidy go.mod files (project and tools)
+    cmds:
+      - go mod tidy
+      - cd tools && go mod tidy
+
+  tidy:check:
+    desc: Fail if go.mod files are not tidy
+    cmds:
+      - go mod tidy -diff
+      - cd tools && go mod tidy -diff
+
+  tools:update:
+    desc: Upgrade dev tools to their latest versions
+    dir: tools
+    cmds:
+      - go get -tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+      - go get -tool golang.org/x/vuln/cmd/govulncheck@latest
+      - go mod tidy
+
+  gofakeit:check:
+    desc: Show whether a new gofakeit version is available
+    cmds:
+      - go list -m -u github.com/brianvoe/gofakeit/v7
+
+  gofakeit:upgrade:
+    desc: Upgrade gofakeit on purpose and regenerate the golden digest
+    cmds:
+      - go get github.com/brianvoe/gofakeit/v7@latest
+      - go mod tidy
+      - go test ./internal/app -run TestGoldenDigest -update
+      - git diff --stat -- go.mod internal/app/testdata
+      - cmd: 'echo "If the digest changed, generated data differs: say so in the changelog."'
+        silent: true
+
+  snapshot:
+    desc: Build a local release snapshot with goreleaser
+    preconditions:
+      - sh: command -v goreleaser
+        msg: "Install goreleaser: https://goreleaser.com/install/"
+    cmds:
+      - goreleaser release --snapshot --clean
+
+  ci:
+    desc: Run every check performed by CI
+    cmds:
+      - task: tidy:check
+      - task: lint
+      - task: test
+      - task: vuln
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -rf bin dist coverage.out

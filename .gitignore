@@ -26,3 +26,8 @@ dist
 .env.local
 .ignore/
 *.env
+
+# v2 build artifacts
+bin/
+coverage.out
+.task/
