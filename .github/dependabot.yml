@@ -4,6 +4,12 @@ updates:
     directories: ["/", "/tools"]
     schedule:
       interval: weekly
+    ignore:
+      # gofakeit drives the generated data: a new version can change the values
+      # produced for a given seed. It is upgraded by hand, on purpose (see
+      # .github/workflows/gofakeit-watch.yaml and doc/v2/spec.md#determinism).
+      # Security alerts are still raised by Dependabot alerts.
+      - dependency-name: github.com/brianvoe/gofakeit/v7
     groups:
       tools:
         patterns: ["*"]

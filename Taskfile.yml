@@ -85,6 +85,21 @@ tasks:
       - go get -tool golang.org/x/vuln/cmd/govulncheck@latest
       - go mod tidy
 
+  gofakeit:check:
+    desc: Show whether a new gofakeit version is available
+    cmds:
+      - go list -m -u github.com/brianvoe/gofakeit/v7
+
+  gofakeit:upgrade:
+    desc: Upgrade gofakeit on purpose and regenerate the golden digest
+    cmds:
+      - go get github.com/brianvoe/gofakeit/v7@latest
+      - go mod tidy
+      - go test ./internal/app -run TestGoldenDigest -update
+      - git diff --stat -- go.mod internal/app/testdata
+      - cmd: 'echo "If the digest changed, generated data differs: say so in the changelog."'
+        silent: true
+
   snapshot:
     desc: Build a local release snapshot with goreleaser
     preconditions:

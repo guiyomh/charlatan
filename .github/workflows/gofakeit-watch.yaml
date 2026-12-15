@@ -1,0 +1,50 @@
+# gofakeit is excluded from Dependabot because a new version can change the
+# data generated for a given seed. This job only warns: it opens an issue when
+# a new version is out, and the upgrade is done by hand with `task gofakeit:upgrade`.
+name: gofakeit watch
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Open an issue when a new gofakeit version is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          module=github.com/brianvoe/gofakeit/v7
+          current=$(go list -m -f '{{.Version}}' "$module")
+          latest=$(go list -m -u -f '{{if .Update}}{{.Update.Version}}{{end}}' "$module")
+          if [ -z "$latest" ]; then
+            echo "gofakeit $current is up to date."
+            exit 0
+          fi
+          title="gofakeit $latest is available (current: $current)"
+          if [ -n "$(gh issue list --state open --search "\"gofakeit $latest\" in:title" --json number --jq '.[].number')" ]; then
+            echo "An issue already exists for gofakeit $latest."
+            exit 0
+          fi
+          gh issue create --title "$title" --body "$(cat <<EOF
+          A new gofakeit version is out: **$latest** (current: $current).
+
+          It is not upgraded automatically, because it can change the data generated for a given seed.
+
+          To upgrade:
+
+          1. \`task gofakeit:upgrade\` (upgrades, then regenerates the golden digest);
+          2. check the diff of \`internal/app/testdata/shop.digest\`;
+          3. if the digest changed, mention in the changelog that generated data differs from the previous release.
+          EOF
+          )"

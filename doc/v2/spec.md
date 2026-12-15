@@ -29,6 +29,7 @@ Each database has a **dialect** that handles:
 - **Ids are computed by the tool.** Primary keys are assigned by Charlatan (1, 2, 3…, in declaration order) instead of being read back after each insert. References are therefore resolved before touching the database, which enables bulk inserts and guarantees determinism.
 - **Reproducible generation.** A pseudo-random generator is derived from the global seed and the row identity (table + index). Adding a table does not change the data of the others.
 - **Topological sort of tables** based on references, with cycle detection (clear error). It replaces the v1 binary tree.
+- **Determinism scope.** The guarantee holds for a given Charlatan version: same version + same seed + same fixtures = same data. Values come from gofakeit, so a new gofakeit version can change them. gofakeit is therefore pinned and never upgraded automatically (excluded from Dependabot); a weekly job opens an issue when a new version is out, the upgrade is done on purpose with `task gofakeit:upgrade`, and the changelog says when generated data changes.
 - **Streaming.** Rows are generated and sent in batches (1,000 by default), without keeping everything in memory.
 
 ## YAML format
