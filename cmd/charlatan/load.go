@@ -51,7 +51,7 @@ func (c *loadCmd) run(ctx context.Context, out io.Writer) error {
 	if c.DSN == "" {
 		return errors.New("--dsn is required (or use --dry-run)")
 	}
-	db, err := openDatabase(c.DSN)
+	db, err := openDatabase(ctx, c.DSN)
 	if err != nil {
 		return err
 	}

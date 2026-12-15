@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/dialect/postgres"
 	"github.com/guiyomh/charlatan/internal/dialect/sqlite"
 )
 
@@ -16,21 +19,28 @@ type database interface {
 }
 
 // openDatabase picks the dialect from the DSN scheme.
-func openDatabase(dsn string) (database, error) { //nolint:ireturn // the dialect is chosen at runtime
+func openDatabase(ctx context.Context, dsn string) (database, error) { //nolint:ireturn // the dialect is chosen at runtime
 	scheme, _, ok := strings.Cut(dsn, "://")
 	if !ok {
 		return nil, fmt.Errorf("invalid DSN %q: expected scheme://…", dsn)
 	}
-	switch scheme {
-	case sqlite.Scheme:
+	switch {
+	case scheme == sqlite.Scheme:
 		db, err := sqlite.Open(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("open database: %w", err)
 		}
 
 		return db, nil
-	case "mysql", "postgres", "postgresql", "sqlserver":
-		return nil, fmt.Errorf("%s is not supported yet: only sqlite:// is available for now", scheme)
+	case slices.Contains(postgres.Schemes, scheme):
+		db, err := postgres.Open(ctx, dsn)
+		if err != nil {
+			return nil, fmt.Errorf("open database: %w", err)
+		}
+
+		return db, nil
+	case scheme == "mysql" || scheme == "sqlserver":
+		return nil, fmt.Errorf("%s is not supported yet: use sqlite:// or postgres://", scheme)
 	default:
 		return nil, fmt.Errorf("unknown database %q: use mysql://, postgres://, sqlserver:// or sqlite://", scheme)
 	}
