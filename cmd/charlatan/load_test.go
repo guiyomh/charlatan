@@ -160,7 +160,7 @@ func TestLoadRequiresDSN(t *testing.T) {
 	if _, err := load(t, "", "../../testdata/shop"); err == nil || !strings.Contains(err.Error(), "--dsn") {
 		t.Errorf("error = %v", err)
 	}
-	if _, err := load(t, "mysql://localhost/db", "../../testdata/shop"); err == nil ||
+	if _, err := load(t, "sqlserver://localhost/db", "../../testdata/shop"); err == nil ||
 		!strings.Contains(err.Error(), "not supported yet") {
 		t.Errorf("error = %v", err)
 	}

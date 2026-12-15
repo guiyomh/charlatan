@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/dialect/mysql"
 	"github.com/guiyomh/charlatan/internal/dialect/postgres"
 	"github.com/guiyomh/charlatan/internal/dialect/sqlite"
 )
@@ -39,8 +40,15 @@ func openDatabase(ctx context.Context, dsn string) (database, error) { //nolint:
 		}
 
 		return db, nil
-	case scheme == "mysql" || scheme == "sqlserver":
-		return nil, fmt.Errorf("%s is not supported yet: use sqlite:// or postgres://", scheme)
+	case scheme == mysql.Scheme:
+		db, err := mysql.Open(ctx, dsn)
+		if err != nil {
+			return nil, fmt.Errorf("open database: %w", err)
+		}
+
+		return db, nil
+	case scheme == "sqlserver":
+		return nil, fmt.Errorf("%s is not supported yet: use sqlite://, postgres:// or mysql://", scheme)
 	default:
 		return nil, fmt.Errorf("unknown database %q: use mysql://, postgres://, sqlserver:// or sqlite://", scheme)
 	}

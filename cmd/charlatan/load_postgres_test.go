@@ -6,28 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/guiyomh/charlatan/internal/app"
-	"github.com/guiyomh/charlatan/internal/testdb"
 )
-
-var pg *testdb.Postgres
-
-func TestMain(m *testing.M) {
-	var err error
-	if pg, err = testdb.StartPostgres(context.Background()); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	pg.Stop()
-	os.Exit(code)
-}
 
 const shopPostgresDDL = `
 CREATE TABLE customer (
