@@ -153,7 +153,7 @@ var nameRules = []struct {
 	{kindText, is("currency", "currency_code"), "{currencyshort}"},
 	{kindText, is("language", "locale", "lang"), "{languageabbreviation}"},
 	{kindText, is("gender"), "{gender}"},
-	{kindText, is("user_agent"), "{useragent}"},
+	{kindText, is("user_agent"), "{chromeuseragent}"},
 	{kindText, is("uuid", "guid"), "{uuid}"},
 	{kindDecimal, is("latitude", "lat"), "{latitude}"},
 	{kindDecimal, is("longitude", "lng", "lon"), "{longitude}"},

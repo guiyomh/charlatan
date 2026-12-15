@@ -195,7 +195,10 @@ func compilePlaceholder(inner string, pos fixture.Position) (*Node, error) {
 	if info == nil {
 		return nil, &fixture.Error{Pos: pos, Msg: "unknown generator {" + name + "}"}
 	}
-	n := &Node{Kind: Faker, Pos: pos, Name: name, Func: info}
+	if hint, refused := clockRefused[name]; refused {
+		return nil, &fixture.Error{Pos: pos, Msg: "{" + name + "} depends on the current date, so its values would change over time: " + hint}
+	}
+	n := &Node{Kind: Faker, Pos: pos, Name: name, Func: info, clock: clockGenerators[name]}
 	if !hasArgs || args == "" {
 		return n, nil
 	}

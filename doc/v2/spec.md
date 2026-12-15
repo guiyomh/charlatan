@@ -30,6 +30,7 @@ Each database has a **dialect** that handles:
 - **Reproducible generation.** A pseudo-random generator is derived from the global seed and the row identity (table + index). Adding a table does not change the data of the others.
 - **Topological sort of tables** based on references, with cycle detection (clear error). It replaces the v1 binary tree.
 - **Determinism scope.** The guarantee holds for a given Charlatan version: same version + same seed + same fixtures = same data. Values come from gofakeit, so a new gofakeit version can change them. gofakeit is therefore pinned and never upgraded automatically (excluded from Dependabot); a weekly job opens an issue when a new version is out, the upgrade is done on purpose with `task gofakeit:upgrade`, and the changelog says when generated data changes.
+- **No clock.** Some gofakeit generators read the current date (`{date}` and `{year}` draw a year up to the current one, `{pastdate}`/`{futuredate}` move with the hour, `{daterange}` ends today by default), so their data would change over time. Charlatan computes them from a fixed reference date instead (`--now`, 2026-01-01 by default): same seed, same data, today or in five years. Generators that read the clock where Charlatan cannot replace it (`{creditcard}`, `{creditcardexp}`, `{car}`, `{person}`, `{useragent}`, `{firefoxuseragent}`) are refused, with a suggestion.
 - **Streaming.** Rows are generated and sent in batches (1,000 by default), without keeping everything in memory.
 
 ## YAML format
@@ -135,12 +136,13 @@ How it is sent to each database:
 ## Commands
 
 ```
-charlatan load <paths...> --dsn <dsn> [--seed N] [--batch-size N] [--truncate [--yes] | --append] [--dry-run]
+charlatan load <paths...> --dsn <dsn> [--seed N] [--now DATE] [--batch-size N] [--truncate [--yes] | --append] [--dry-run]
 charlatan scaffold --dsn <dsn> [--tables a,b] [--rows N] [-o fixtures.yaml [--force]]
 ```
 
 - `--dsn`: `mysql://…`, `postgres://…`, `sqlserver://…` or `sqlite://path.db`; the dialect is inferred from the URL scheme.
 - `--seed`: seed (fixed default value, so runs are deterministic without specifying anything).
+- `--now`: reference date of date generators (`YYYY-MM-DD` or RFC 3339, 2026-01-01 by default). Set it to get dates around another day; it never follows the clock.
 - `--dry-run`: prints the SQL or statistics without writing anything.
 
 ### Load modes
@@ -175,7 +177,7 @@ Reads the database schema (`information_schema`, or `PRAGMA table_info` / `forei
 - foreign keys turned into `@table_*`;
 - JSON columns initialized with an empty `{}` object to fill in;
 - auto-increment columns and columns with a default value skipped;
-- dates generated between fixed bounds (`{daterange:…}`), since `{date}` depends on the current year;
+- dates generated between fixed bounds (`{daterange:…}`), in a recent range a column of dates usually expects;
 - what cannot be guessed left as a comment: self references, composite foreign keys, references to tables outside `--tables`, tables without a single-column primary key, unknown types (a `TODO` when the column is required).
 
 The output loads as is (`--rows` rows per table, 10 by default): it is a starting point to review, not a finished fixture.

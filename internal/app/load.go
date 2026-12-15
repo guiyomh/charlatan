@@ -35,6 +35,8 @@ type LoadOptions struct {
 	Seed      uint64
 	BatchSize int
 	Mode      Mode
+	// Now is the reference date of date generators; zero means the default.
+	Now time.Time
 	// Confirm approves emptying tables in ModeTruncate; without it, a
 	// truncate fails with ErrConfirmationRequired.
 	Confirm Confirmer
@@ -115,7 +117,7 @@ func Load(ctx context.Context, sources []fixture.Source, db Database, opts LoadO
 			return nil, err
 		}
 	}
-	p, err := plan.Build(set, plan.Options{Seed: opts.Seed, PrimaryKey: primaryKey, Offsets: offsets})
+	p, err := plan.Build(set, plan.Options{Seed: opts.Seed, PrimaryKey: primaryKey, Offsets: offsets, Now: opts.Now})
 	if err != nil {
 		return nil, fmt.Errorf("plan: %w", err)
 	}

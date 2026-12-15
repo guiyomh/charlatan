@@ -57,6 +57,7 @@ func Generate(p *plan.Plan, b *plan.Block, i int) (Row, error) {
 			Faker:   gofakeit.NewFaker(src, false),
 			Current: current,
 			Refs:    refs,
+			Now:     p.Now,
 		})
 		if err != nil {
 			return Row{}, err

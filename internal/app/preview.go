@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/guiyomh/charlatan/internal/fixture"
 	"github.com/guiyomh/charlatan/internal/gen"
@@ -19,6 +20,8 @@ type PreviewOptions struct {
 	Seed uint64
 	// Sample is the number of rows shown per table.
 	Sample int
+	// Now is the reference date of date generators; zero means the default.
+	Now time.Time
 }
 
 // PreviewReport describes what a load would insert.
@@ -56,7 +59,7 @@ func Preview(ctx context.Context, sources []fixture.Source, opts PreviewOptions)
 	if err != nil {
 		return nil, fmt.Errorf("load fixtures: %w", err)
 	}
-	p, err := plan.Build(set, plan.Options{Seed: opts.Seed})
+	p, err := plan.Build(set, plan.Options{Seed: opts.Seed, Now: opts.Now})
 	if err != nil {
 		return nil, fmt.Errorf("plan: %w", err)
 	}

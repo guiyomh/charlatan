@@ -42,6 +42,8 @@ type Node struct {
 	Name   string
 	Func   *gofakeit.Info
 	Params *gofakeit.MapParams
+	// clock replaces Func for generators that gofakeit bases on the clock.
+	clock clockFunc
 
 	// Parts of a Concat, or of the target name of a Ref.
 	Parts []*Node
@@ -74,6 +76,9 @@ type Context struct {
 	Faker   *gofakeit.Faker
 	Current any
 	Refs    Resolver
+	// Now is the reference date of date generators ({date}, {year}…);
+	// the zero value means DefaultNow.
+	Now time.Time
 }
 
 // Eval computes the value of n. Scalars keep their type (string, int64,
@@ -83,7 +88,17 @@ func (n *Node) Eval(ctx *Context) (any, error) {
 	case Literal:
 		return n.Value, nil
 	case Faker:
-		v, err := n.Func.Generate(ctx.Faker, n.Params, n.Func)
+		generate := n.Func.Generate
+		if n.clock != nil {
+			now := ctx.Now
+			if now.IsZero() {
+				now = DefaultNow
+			}
+			generate = func(f *gofakeit.Faker, m *gofakeit.MapParams, info *gofakeit.Info) (any, error) {
+				return n.clock(f, m, info, now)
+			}
+		}
+		v, err := generate(ctx.Faker, n.Params, n.Func)
 		if err != nil {
 			return nil, n.errorf("{%s}: %v", n.Name, err)
 		}

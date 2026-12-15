@@ -183,3 +183,16 @@ func dumpCustomers(t *testing.T, db *sql.DB) string {
 
 	return s
 }
+
+func TestNowFlag(t *testing.T) {
+	t.Parallel()
+	for _, now := range []string{"2030-05-01", "2030-05-01T10:00:00Z"} {
+		if _, err := parseNow(now); err != nil {
+			t.Errorf("parseNow(%q): %v", now, err)
+		}
+	}
+	dsn, _ := newDB(t, shopDDL)
+	if _, err := loadWith(t, dsn, func(c *loadCmd) { c.Now = "01/05/2030" }); err == nil || !strings.Contains(err.Error(), "--now") {
+		t.Errorf("invalid --now: error = %v", err)
+	}
+}

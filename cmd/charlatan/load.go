@@ -16,6 +16,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/expr"
 	"github.com/guiyomh/charlatan/internal/fixture"
 	"github.com/guiyomh/charlatan/internal/seed"
 	"github.com/guiyomh/charlatan/internal/terminal"
@@ -25,6 +26,7 @@ type loadCmd struct {
 	Paths     []string `arg:"" name:"path" help:"Fixture files or directories." type:"path"`
 	DSN       string   `help:"Database URL: mysql://…, postgres://…, sqlserver://… or sqlite://path.db." env:"CHARLATAN_DSN"`
 	Seed      uint64   `help:"Seed for the generated data; the same seed always gives the same data." default:"${default_seed}"`
+	Now       string   `help:"Reference date of date generators ({date}, {year}, {pastdate}…), as YYYY-MM-DD or RFC 3339; it never moves on its own, so data stays the same over time." default:"${default_now}"`
 	DryRun    bool     `help:"Generate everything and print a summary, without touching the database."`
 	Sample    int      `help:"Rows shown per table with --dry-run." default:"3"`
 	BatchSize int      `help:"Rows sent per insert." default:"1000"`
@@ -50,7 +52,11 @@ func (c *loadCmd) Run(ctx context.Context, kctx *kong.Context) error {
 }
 
 func (c *loadCmd) options() (app.LoadOptions, error) {
-	opts := app.LoadOptions{Seed: c.Seed, BatchSize: c.BatchSize}
+	now, err := parseNow(c.Now)
+	if err != nil {
+		return app.LoadOptions{}, err
+	}
+	opts := app.LoadOptions{Seed: c.Seed, BatchSize: c.BatchSize, Now: now}
 	switch {
 	case c.Yes && !c.Truncate:
 		return opts, errors.New("--yes only applies to --truncate")
@@ -79,7 +85,11 @@ func (c *loadCmd) run(ctx context.Context, out io.Writer) error {
 	}
 
 	if c.DryRun {
-		report, err := app.Preview(ctx, sources, app.PreviewOptions{Seed: c.Seed, Sample: c.Sample})
+		now, err := parseNow(c.Now)
+		if err != nil {
+			return err
+		}
+		report, err := app.Preview(ctx, sources, app.PreviewOptions{Seed: c.Seed, Sample: c.Sample, Now: now})
 		if err != nil {
 			return err
 		}
@@ -209,4 +219,21 @@ func printPreview(w io.Writer, r *app.PreviewReport) error {
 	return nil
 }
 
-var defaultVars = kong.Vars{"default_seed": strconv.FormatUint(seed.Default, 10)}
+var defaultVars = kong.Vars{
+	"default_seed": strconv.FormatUint(seed.Default, 10),
+	"default_now":  expr.DefaultNow.Format(time.DateOnly),
+}
+
+// parseNow reads --now; empty means the default reference date.
+func parseNow(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{time.DateOnly, time.RFC3339} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, nil
+		}
+	}
+
+	return time.Time{}, fmt.Errorf("--now %q: expected YYYY-MM-DD or RFC 3339 (2026-01-01T12:00:00Z)", s)
+}

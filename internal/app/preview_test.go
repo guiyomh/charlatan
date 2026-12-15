@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/guiyomh/charlatan/internal/app"
+	"github.com/guiyomh/charlatan/internal/expr"
 	"github.com/guiyomh/charlatan/internal/fixture"
 )
 
@@ -132,5 +134,26 @@ func TestReferencesPointToExistingRows(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestReferenceDate checks that dates follow --now, not the clock: the
+// golden digest above holds with the default reference date whatever the
+// day, and another reference date gives other dates.
+func TestReferenceDate(t *testing.T) {
+	t.Parallel()
+	digest := func(now time.Time) string {
+		r, err := app.Preview(t.Context(), shop(), app.PreviewOptions{Seed: 42, Now: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return r.Digest
+	}
+	if digest(time.Time{}) != digest(expr.DefaultNow) {
+		t.Error("the zero reference date must mean expr.DefaultNow")
+	}
+	if digest(expr.DefaultNow) == digest(time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Error("another reference date must change {date} values")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/guiyomh/charlatan/internal/expr"
 	"github.com/guiyomh/charlatan/internal/fixture"
@@ -25,11 +26,15 @@ type Options struct {
 	PrimaryKey func(table string) string
 	// Offsets are added to generated ids, per table (MAX(id) in append mode).
 	Offsets map[string]int64
+	// Now is the reference date of date generators; zero means expr.DefaultNow.
+	Now time.Time
 }
 
 // Plan is the full, ordered description of what will be generated.
 type Plan struct {
 	Seed uint64
+	// Now is the reference date of date generators ({date}, {year}…).
+	Now time.Time
 	// Tables in insertion order: every table comes after the tables it references.
 	Tables []*Table
 
@@ -93,7 +98,11 @@ type span struct{ start, count int }
 
 // Build compiles every field and computes the plan.
 func Build(set *fixture.Set, opts Options) (*Plan, error) {
-	p := &Plan{Seed: opts.Seed, byName: map[string]*Table{}, randoms: map[string]*candidates{}}
+	now := opts.Now
+	if now.IsZero() {
+		now = expr.DefaultNow
+	}
+	p := &Plan{Seed: opts.Seed, Now: now.UTC(), byName: map[string]*Table{}, randoms: map[string]*candidates{}}
 
 	for _, ft := range set.Tables {
 		t := &Table{Name: ft.Name, PrimaryKey: primaryKey(opts, ft.Name), Offset: opts.Offsets[ft.Name], Pos: ft.Pos}
