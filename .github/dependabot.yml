@@ -1,9 +1,17 @@
 version: 2
+
+# One pull request a week for every version update, Go modules and GitHub
+# Actions together, instead of one per dependency.
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: weekly
+
 updates:
   - package-ecosystem: gomod
     directories: ["/", "/tools"]
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
     ignore:
       # gofakeit drives the generated data: a new version can change the values
       # produced for a given seed. It is upgraded by hand, on purpose (see
@@ -11,9 +19,13 @@ updates:
       # Security alerts are still raised by Dependabot alerts.
       - dependency-name: github.com/brianvoe/gofakeit/v7
     groups:
-      tools:
+      # Security fixes come as soon as an advisory is published, outside the
+      # weekly run: group those too.
+      security:
+        applies-to: security-updates
         patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
