@@ -56,6 +56,7 @@ order:
 - `(template)` / `(extends tpl)`: field inheritance.
 - `{1..N}` and `{a,b,c}`: series; `{current}` yields the value of the current iteration.
 - `{function:args}`: gofakeit generators.
+- `name (generator):` at the top level: a custom generator, called as `{name}` (see below).
 - `@record_id`: reference to a specific row (replaced by its id).
 - `@prefix_*`: reference to a `prefix_…` row **picked at random, deterministically** thanks to the seed.
 - `{min..max per table}`: per-parent cardinality (see below); `@parent` yields the id of the current parent row.
@@ -133,6 +134,44 @@ How it is sent to each database:
 | MySQL | `JSON` | JSON string |
 | SQL Server | `NVARCHAR(MAX)` (or `json` on recent versions) | JSON string |
 | SQLite | `TEXT` (`json_*` functions) | JSON string |
+
+
+### Custom generators
+
+A top-level key followed by `(generator)` declares a generator instead of a table. Its value is a map with exactly one strategy:
+
+```yaml
+ticket_class (generator):
+  weighted:
+    economy: 70
+    business: 25
+    first: 5
+
+festival (generator):
+  pick: [Hellfest, Vieilles Charrues, Francofolies]
+
+gate (generator):
+  cycle: [A, B, C]
+
+ticket:
+  ticket_{1..500}:
+    class: '{ticket_class}'
+    event: '{festival}'
+    seat: '{gate}{number:1,40}'
+```
+
+| Strategy | Value | Result |
+|---|---|---|
+| `pick` | a non-empty list | a value drawn uniformly |
+| `weighted` | a non-empty map `value: weight` | a value drawn with a probability proportional to its weight; weights are non-negative integers with a positive sum |
+| `cycle` | a non-empty list | the value at `index mod length`, where `index` is the row's position in its table (0-based, `--append` offset included) |
+
+Rules:
+
+- **Values are compiled like field values.** They can contain text, gofakeit generators, references (which count for the topological sort) and other custom generators. Cycles between generators are rejected at load time, with their path (`a → b → a`).
+- **Types are preserved**, as for fixed values: `pick: [1, 2]` yields integers, and a value made of a single placeholder keeps the type of what it draws. Map keys of `weighted` keep their YAML type too.
+- **Determinism.** `pick` and `weighted` draw with the cell's random generator (seed, table, column, row), so they inherit the guarantees above. `cycle` draws nothing.
+- **Scope and names.** Generators are shared by all the files of a load, whatever the file they are declared in; declaring one twice is an error. Names match `[A-Za-z_][A-Za-z0-9_]*`, cannot be `current` nor a gofakeit generator name, and take no arguments (`{name:1}` is an error).
 
 ## Commands
 

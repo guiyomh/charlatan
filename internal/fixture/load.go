@@ -6,6 +6,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -20,7 +21,11 @@ type Source struct {
 	Display string
 }
 
-var modifierRe = regexp.MustCompile(`^(.*?)\s*\(\s*(template|extends\s+([^()]+?))\s*\)\s*$`)
+var (
+	modifierRe  = regexp.MustCompile(`^(.*?)\s*\(\s*(template|extends\s+([^()]+?))\s*\)\s*$`)
+	generatorRe = regexp.MustCompile(`^(.*?)\s*\(\s*generator\s*\)\s*$`)
+	identRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+)
 
 // rawBlock is a block before templates are applied.
 type rawBlock struct {
@@ -37,11 +42,17 @@ type rawTable struct {
 	pos    Position
 }
 
+// loader accumulates the content of the files, in reading order.
+type loader struct {
+	tables     []*rawTable
+	index      map[string]*rawTable
+	generators []*Generator
+}
+
 // Load reads every .yml/.yaml file of the sources (directories are walked
 // in lexical order), merges tables declared in several files and applies templates.
 func Load(sources ...Source) (*Set, error) {
-	var tables []*rawTable
-	index := map[string]*rawTable{}
+	l := &loader{index: map[string]*rawTable{}}
 
 	for _, src := range sources {
 		files, err := listFiles(src)
@@ -53,14 +64,14 @@ func Load(sources ...Source) (*Set, error) {
 			if err != nil {
 				return nil, fmt.Errorf("read fixture %s: %w", display(src, name), err)
 			}
-			if err := parseFile(display(src, name), data, &tables, index); err != nil {
+			if err := l.parseFile(display(src, name), data); err != nil {
 				return nil, err
 			}
 		}
 	}
 
-	set := &Set{}
-	for _, rt := range tables {
+	set := &Set{Generators: l.generators}
+	for _, rt := range l.tables {
 		t, err := resolveTemplates(rt)
 		if err != nil {
 			return nil, err
@@ -113,7 +124,7 @@ func listFiles(src Source) ([]string, error) {
 	return files, nil
 }
 
-func parseFile(file string, data []byte, tables *[]*rawTable, index map[string]*rawTable) error {
+func (l *loader) parseFile(file string, data []byte) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return fmt.Errorf("%s: %w", file, err)
@@ -129,11 +140,18 @@ func parseFile(file string, data []byte, tables *[]*rawTable, index map[string]*
 	for i := 0; i < len(root.Content); i += 2 {
 		keyNode, valNode := root.Content[i], resolveAlias(root.Content[i+1])
 		name := keyNode.Value
-		rt, ok := index[name]
+		if m := generatorRe.FindStringSubmatch(name); m != nil {
+			if err := l.parseGenerator(file, m[1], keyNode, valNode); err != nil {
+				return err
+			}
+
+			continue
+		}
+		rt, ok := l.index[name]
 		if !ok {
 			rt = &rawTable{name: name, pos: pos(file, keyNode)}
-			index[name] = rt
-			*tables = append(*tables, rt)
+			l.index[name] = rt
+			l.tables = append(l.tables, rt)
 		}
 		if valNode.Kind == yaml.ScalarNode && valNode.Tag == "!!null" {
 			continue
@@ -144,6 +162,77 @@ func parseFile(file string, data []byte, tables *[]*rawTable, index map[string]*
 		if err := parseBlocks(file, rt, valNode); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+// parseGenerator reads "name (generator): {strategy: values}".
+func (l *loader) parseGenerator(file, name string, keyNode, valNode *yaml.Node) error {
+	g := &Generator{Name: strings.TrimSpace(name), Pos: pos(file, keyNode)}
+	if !identRe.MatchString(g.Name) {
+		return errorf(g.Pos, "invalid generator name %q: use letters, digits and underscores", g.Name)
+	}
+	if g.Name == "current" {
+		return errorf(g.Pos, "generator name %q is reserved", g.Name)
+	}
+	for _, other := range l.generators {
+		if other.Name == g.Name {
+			return errorf(g.Pos, "generator %q is already declared at %s", g.Name, other.Pos)
+		}
+	}
+	if valNode.Kind != yaml.MappingNode || len(valNode.Content) != 2 {
+		return errorf(pos(file, valNode), "generator %q: expected one strategy: pick, weighted or cycle", g.Name)
+	}
+
+	stratNode, values := valNode.Content[0], resolveAlias(valNode.Content[1])
+	g.Strategy = Strategy(stratNode.Value)
+	switch g.Strategy {
+	case Pick, Cycle:
+		if values.Kind != yaml.SequenceNode || len(values.Content) == 0 {
+			return errorf(pos(file, values), "generator %q: %s expects a non-empty list of values", g.Name, g.Strategy)
+		}
+		for _, c := range values.Content {
+			v, err := convert(file, c)
+			if err != nil {
+				return err
+			}
+			g.Values = append(g.Values, v)
+		}
+	case Weighted:
+		if err := parseWeights(file, g, values); err != nil {
+			return err
+		}
+	default:
+		return errorf(pos(file, stratNode), "generator %q: unknown strategy %q, expected pick, weighted or cycle", g.Name, stratNode.Value)
+	}
+	l.generators = append(l.generators, g)
+
+	return nil
+}
+
+// parseWeights reads a map of value → weight.
+func parseWeights(file string, g *Generator, n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode || len(n.Content) == 0 {
+		return errorf(pos(file, n), "generator %q: weighted expects a non-empty map of value: weight", g.Name)
+	}
+	total := 0
+	for i := 0; i < len(n.Content); i += 2 {
+		v, err := convert(file, n.Content[i])
+		if err != nil {
+			return err
+		}
+		wn := resolveAlias(n.Content[i+1])
+		w, err := strconv.Atoi(wn.Value)
+		if wn.Kind != yaml.ScalarNode || err != nil || w < 0 {
+			return errorf(pos(file, wn), "generator %q: weight of %q must be a positive integer", g.Name, n.Content[i].Value)
+		}
+		total += w
+		g.Values = append(g.Values, v)
+		g.Weights = append(g.Weights, w)
+	}
+	if total == 0 {
+		return errorf(g.Pos, "generator %q: the weights add up to 0", g.Name)
 	}
 
 	return nil

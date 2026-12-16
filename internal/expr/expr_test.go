@@ -124,4 +124,51 @@ func TestCompileErrors(t *testing.T) {
 			t.Errorf("Compile(%q) error = %v, want %q", text, err, want)
 		}
 	}
+
+	list := &fixture.Value{Kind: fixture.ListValue, Items: []*fixture.Value{scalar("ok", "!!str"), scalar("{nope}", "!!str")}}
+	if _, err := expr.Compile(list); err == nil || !strings.Contains(err.Error(), "unknown generator {nope}") {
+		t.Errorf("Compile(list) error = %v, want the error of its item", err)
+	}
+}
+
+func TestRegistryErrors(t *testing.T) {
+	t.Parallel()
+
+	pick := func(name string, values ...string) *fixture.Generator {
+		g := &fixture.Generator{Name: name, Strategy: fixture.Pick}
+		for _, v := range values {
+			g.Values = append(g.Values, scalar(v, "!!str"))
+		}
+
+		return g
+	}
+	for name, tc := range map[string]struct {
+		defs []*fixture.Generator
+		want string
+	}{
+		"gofakeit name":    {[]*fixture.Generator{pick("email", "a")}, "a gofakeit generator already has this name"},
+		"self cycle":       {[]*fixture.Generator{pick("a", "x{a}")}, "generator cycle: a → a"},
+		"indirect cycle":   {[]*fixture.Generator{pick("a", "{b}"), pick("b", "ok", "{a}")}, "generator cycle: a → b → a"},
+		"cycle further on": {[]*fixture.Generator{pick("a", "{b}"), pick("b", "{c}"), pick("c", "{b}")}, "generator cycle: b → c → b"},
+		"unknown in value": {[]*fixture.Generator{pick("a", "{nope}")}, "unknown generator {nope}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := expr.NewRegistry(tc.defs)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+
+	reg, err := expr.NewRegistry([]*fixture.Generator{pick("a", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.Compile(scalar("{a:1}", "!!str")); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
+		t.Errorf("error = %v, want a refusal of arguments", err)
+	}
+	if _, err := expr.Compile(scalar("{a}", "!!str")); err == nil {
+		t.Error("the package Compile must not know custom generators")
+	}
 }

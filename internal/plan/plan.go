@@ -103,11 +103,15 @@ func Build(set *fixture.Set, opts Options) (*Plan, error) {
 		now = expr.DefaultNow
 	}
 	p := &Plan{Seed: opts.Seed, Now: now.UTC(), byName: map[string]*Table{}, randoms: map[string]*candidates{}}
+	reg, err := expr.NewRegistry(set.Generators)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, ft := range set.Tables {
 		t := &Table{Name: ft.Name, PrimaryKey: primaryKey(opts, ft.Name), Offset: opts.Offsets[ft.Name], Pos: ft.Pos}
 		for _, fb := range ft.Blocks {
-			b, err := compileBlock(t, fb)
+			b, err := compileBlock(t, fb, reg)
 			if err != nil {
 				return nil, err
 			}
@@ -139,7 +143,7 @@ func primaryKey(opts Options, table string) string {
 	return DefaultPrimaryKey
 }
 
-func compileBlock(t *Table, fb *fixture.Block) (*Block, error) {
+func compileBlock(t *Table, fb *fixture.Block, reg *expr.Registry) (*Block, error) {
 	b := &Block{Table: t, Name: fb.Name, Series: fb.Series, Pos: fb.Pos}
 	for _, f := range fb.Fields {
 		if f.Name == t.PrimaryKey {
@@ -148,7 +152,7 @@ func compileBlock(t *Table, fb *fixture.Block) (*Block, error) {
 				Msg: fmt.Sprintf("table %q: column %q is the primary key, its values are assigned by charlatan", t.Name, f.Name),
 			}
 		}
-		n, err := expr.Compile(f.Value)
+		n, err := reg.Compile(f.Value)
 		if err != nil {
 			return nil, err
 		}

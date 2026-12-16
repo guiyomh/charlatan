@@ -175,6 +175,7 @@ func TestBuildErrors(t *testing.T) {
 		"ambiguous prefix":  {"a:\n  x_1:\nb:\n  x_2:\nc:\n  c_1:\n    r: '@x_*'\n", "exist in several tables (a, b)"},
 		"parent outside":    {"user:\n  u_1:\n    p: '@parent'\n", "only available in a per-parent block"},
 		"unknown parent":    {"user:\n  u_{1..2 per nope}:\n", `unknown parent table "nope"`},
+		"generator cycle":   {"g (generator):\n  pick: ['{g}']\nuser:\n  u_1:\n", "generator cycle: g → g"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
