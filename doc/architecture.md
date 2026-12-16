@@ -1,4 +1,4 @@
-# Charlatan v2 — Technical architecture
+# Charlatan — Technical architecture
 
 Complements the [specification](spec.md).
 
@@ -237,7 +237,7 @@ Anything a tool cannot check ("no needless layer", the interface rule beyond `ir
 
 ## Go conventions
 
-v2 targets the **latest stable Go release** (1.27 at the time of writing). It keeps none of the 2018–2022 habits.
+Charlatan targets the **latest stable Go release** (1.27 at the time of writing).
 
 ### Module and tooling
 
@@ -249,14 +249,14 @@ v2 targets the **latest stable Go release** (1.27 at the time of writing). It ke
 
 ### Standard library first
 
-| Need | v1 | v2 |
-|---|---|---|
-| Logging | `zap` | `log/slog` (text in a terminal, JSON with `--log-format=json`) |
-| Errors | `pkg/errors` | `fmt.Errorf("…: %w", err)`, `errors.Join`, `errors.Is/As` |
-| Files | `io/ioutil` | `os.ReadFile`, `io/fs` (fixtures are read through an `fs.FS`, so they can be tested with `fstest.MapFS`) |
-| Randomness | `time.Now().UnixNano()` | `math/rand/v2` with a per-row `PCG` source |
-| Collections | hand-written loops | `slices`, `maps`, `cmp`, built-in `min`/`max`, `for i := range n` |
-| Assertions | `testify`, goconvey | `testing` + `github.com/google/go-cmp` |
+| Need | Choice |
+|---|---|
+| Logging | `log/slog` (text in a terminal, JSON with `--log-format=json`) |
+| Errors | `fmt.Errorf("…: %w", err)`, `errors.Join`, `errors.Is/As` |
+| Files | `os.ReadFile`, `io/fs` (fixtures are read through an `fs.FS`, so they can be tested with `fstest.MapFS`) |
+| Randomness | `math/rand/v2` with a per-row `PCG` source |
+| Collections | `slices`, `maps`, `cmp`, built-in `min`/`max`, `for i := range n` |
+| Assertions | `testing` + `github.com/google/go-cmp` |
 
 ### Idioms
 
