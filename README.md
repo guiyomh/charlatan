@@ -157,6 +157,7 @@ order:
 | `(template)`, `(extends tpl)` | field inheritance; templates are not inserted |
 | `'{generator}'`, `'{generator:arg1,arg2}'` | a [gofakeit generator](https://github.com/brianvoe/gofakeit#functions): `{email}`, `{number:1,100}`, `{randomstring:[fr,en,es]}`… |
 | `'ORD-{current}-{word}'` | text mixed with generators |
+| `name (generator):` + `'{name}'` | your own generator: a list of values drawn at random, by weight or in turn (see [below](#custom-generators)) |
 | `'@customer_william'` | the id of that row |
 | `'@customer_*'` | the id of a `customer_…` row picked at random (deterministically) |
 | `name_{0..5 per customer}` + `'@parent'` | 0 to 5 rows for each `customer`, pointing at it |
@@ -178,6 +179,51 @@ customer:
     tags:
       '{1..3}x': '{word}'           # a list of 1 to 3 words
 ```
+
+### Custom generators
+
+When gofakeit has nothing for your domain (ticket classes, product codes,
+festivals…), declare your own generator at the top level of any fixture file,
+with `(generator)` after its name, then call it like any other: `'{name}'`.
+
+```yaml
+ticket_class (generator):
+  weighted:                 # drawn proportionally to the weights
+    economy: 70
+    business: 25
+    first: 5
+
+festival (generator):
+  pick: [Hellfest, Vieilles Charrues, Francofolies]   # drawn uniformly
+
+gate (generator):
+  cycle: [A, B, C]          # A, B, C, A, B, C… following the rows
+
+ticket:
+  ticket_{1..500}:
+    class: '{ticket_class}'
+    event: '{festival}'
+    seat: '{gate}{number:1,40}'
+```
+
+| Strategy | Written as | Draws |
+|---|---|---|
+| `pick` | a list of values | one value at random, each with the same chance |
+| `weighted` | a map `value: weight` | one value at random, with a chance proportional to its weight (integers; `0` never comes out) |
+| `cycle` | a list of values | the values in turn: the nth row of the table gets the nth value, and starts over at the end |
+
+- **Values are fixture values**: they can mix text, gofakeit generators,
+  references and other custom generators (`'{gate}-{number:1,9}'`,
+  `'@customer_*'`). A generator that calls itself, even through another one,
+  is an error.
+- **Types are kept**: `pick: [1, 2, 3]` gives numbers, `'{name}'` alone keeps
+  the type of the value drawn.
+- **Deterministic**, like everything else: the draw uses the seed of the cell,
+  so the same seed gives the same values. A `cycle` follows the row's position
+  in its table, so with `--append` it continues after the existing rows.
+- A generator is known in every file of the load, whatever the file it is
+  declared in. Its name uses letters, digits and underscores, cannot be the
+  name of a gofakeit generator, and takes no arguments.
 
 Errors point at the file, line and column:
 

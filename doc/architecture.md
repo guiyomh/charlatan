@@ -36,10 +36,13 @@ Each value is parsed **once** and turned into an expression tree:
 | `ParentRef` | `@parent` |
 | `Object` / `List` | JSON column |
 | `Repeat` | `'{1..3}x': …` |
+| `Custom` | `{ticket_class}`, a generator declared with `name (generator):` |
 
 Evaluating an expression is `Eval(ctx *RowContext) (any, error)`. The type is preserved (bool, int, float, string, map, slice) all the way to the writer, which converts it according to the column.
 
 Faker generators are resolved by name at compile time. An unknown name fails as soon as the YAML is loaded, before any database connection.
+
+Custom generators are compiled first, into an `expr.Registry`: every name is registered, then every value is compiled (so generators can call each other in any order), then cycles between generators are rejected. Blocks are compiled with `Registry.Compile`. A `Custom` node points to its generator, and `Walk` enters the generator's values, so references inside a generator count in the dependency graph. `pick` and `weighted` draw with the cell's generator; `cycle` uses the row's position in its table (`Context.Row`).
 
 ### 3. Plan — `internal/plan`
 

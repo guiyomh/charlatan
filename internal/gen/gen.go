@@ -58,6 +58,7 @@ func Generate(p *plan.Plan, b *plan.Block, i int) (Row, error) {
 			Current: current,
 			Refs:    refs,
 			Now:     p.Now,
+			Row:     int(row.ID - 1),
 		})
 		if err != nil {
 			return Row{}, err

@@ -14,17 +14,22 @@ var repeatRe = regexp.MustCompile(`^\{\s*(\d+)\s*\.\.\s*(\d+)\s*\}x$`)
 
 // Compile turns a fixture value into an expression tree. Generator names
 // are checked here, so typos fail before any row is generated.
+// Only gofakeit generators are known: use Registry.Compile for custom ones.
 func Compile(v *fixture.Value) (*Node, error) {
+	return compile(v, nil)
+}
+
+func compile(v *fixture.Value, reg *Registry) (*Node, error) {
 	switch v.Kind {
 	case fixture.MapValue:
 		if len(v.Keys) == 1 {
 			if m := repeatRe.FindStringSubmatch(v.Keys[0]); m != nil {
-				return compileRepeat(v, m)
+				return compileRepeat(v, m, reg)
 			}
 		}
 		n := &Node{Kind: Object, Pos: v.Pos, Keys: v.Keys}
 		for _, it := range v.Items {
-			c, err := Compile(it)
+			c, err := compile(it, reg)
 			if err != nil {
 				return nil, err
 			}
@@ -35,7 +40,7 @@ func Compile(v *fixture.Value) (*Node, error) {
 	case fixture.ListValue:
 		n := &Node{Kind: List, Pos: v.Pos}
 		for _, it := range v.Items {
-			c, err := Compile(it)
+			c, err := compile(it, reg)
 			if err != nil {
 				return nil, err
 			}
@@ -44,17 +49,17 @@ func Compile(v *fixture.Value) (*Node, error) {
 
 		return n, nil
 	default:
-		return compileScalar(v)
+		return compileScalar(v, reg)
 	}
 }
 
-func compileRepeat(v *fixture.Value, m []string) (*Node, error) {
+func compileRepeat(v *fixture.Value, m []string, reg *Registry) (*Node, error) {
 	minN, _ := strconv.Atoi(m[1])
 	maxN, _ := strconv.Atoi(m[2])
 	if minN > maxN {
 		return nil, &fixture.Error{Pos: v.Pos, Msg: "repeat: " + m[1] + " is greater than " + m[2]}
 	}
-	item, err := Compile(v.Items[0])
+	item, err := compile(v.Items[0], reg)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +67,7 @@ func compileRepeat(v *fixture.Value, m []string) (*Node, error) {
 	return &Node{Kind: Repeat, Pos: v.Pos, Min: minN, Max: maxN, Item: item}, nil
 }
 
-func compileScalar(v *fixture.Value) (*Node, error) {
+func compileScalar(v *fixture.Value, reg *Registry) (*Node, error) {
 	lit := func(val any) *Node { return &Node{Kind: Literal, Pos: v.Pos, Value: val} }
 
 	switch v.Tag {
@@ -94,7 +99,7 @@ func compileScalar(v *fixture.Value) (*Node, error) {
 	s := v.Text
 	switch {
 	case strings.HasPrefix(s, `\@`):
-		return compileTemplate(s[1:], v.Pos)
+		return compileTemplate(s[1:], v.Pos, reg)
 	case s == "@parent":
 		return &Node{Kind: ParentRef, Pos: v.Pos}, nil
 	case strings.HasPrefix(s, "@") && strings.HasSuffix(s, "*"):
@@ -105,7 +110,7 @@ func compileScalar(v *fixture.Value) (*Node, error) {
 
 		return &Node{Kind: RandomRef, Pos: v.Pos, Prefix: prefix}, nil
 	case strings.HasPrefix(s, "@") && len(s) > 1:
-		target, err := compileTemplate(s[1:], v.Pos)
+		target, err := compileTemplate(s[1:], v.Pos, reg)
 		if err != nil {
 			return nil, err
 		}
@@ -116,14 +121,14 @@ func compileScalar(v *fixture.Value) (*Node, error) {
 
 		return ref, nil
 	default:
-		return compileTemplate(s, v.Pos)
+		return compileTemplate(s, v.Pos, reg)
 	}
 }
 
 // compileTemplate parses text with {placeholders}. A string made of a single
 // placeholder keeps the generator's type; otherwise the result is a string.
 // "\{" and "\}" produce literal braces.
-func compileTemplate(s string, pos fixture.Position) (*Node, error) {
+func compileTemplate(s string, pos fixture.Position, reg *Registry) (*Node, error) {
 	var parts []*Node
 	var text strings.Builder
 	flush := func() {
@@ -145,7 +150,7 @@ func compileTemplate(s string, pos fixture.Position) (*Node, error) {
 				return nil, &fixture.Error{Pos: pos, Msg: "unclosed '{' in " + strconv.Quote(s)}
 			}
 			flush()
-			p, err := compilePlaceholder(s[i+1:end], pos)
+			p, err := compilePlaceholder(s[i+1:end], pos, reg)
 			if err != nil {
 				return nil, err
 			}
@@ -184,11 +189,18 @@ func matchingBrace(s string, start int) int {
 	return -1
 }
 
-func compilePlaceholder(inner string, pos fixture.Position) (*Node, error) {
+func compilePlaceholder(inner string, pos fixture.Position, reg *Registry) (*Node, error) {
 	name, args, hasArgs := strings.Cut(strings.TrimSpace(inner), ":")
 	name = strings.TrimSpace(name)
 	if name == "current" && !hasArgs {
 		return &Node{Kind: Current, Pos: pos}, nil
+	}
+	if g := reg.lookup(name); g != nil {
+		if hasArgs {
+			return nil, &fixture.Error{Pos: pos, Msg: "{" + name + "} is a custom generator, it takes no arguments"}
+		}
+
+		return &Node{Kind: Custom, Pos: pos, Name: name, Gen: g}, nil
 	}
 
 	info := gofakeit.GetFuncLookup(name)

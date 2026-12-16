@@ -39,6 +39,31 @@ func errorf(pos Position, format string, args ...any) *Error {
 type Set struct {
 	// Tables in order of first declaration.
 	Tables []*Table
+	// Generators are the custom generators, in order of declaration.
+	Generators []*Generator
+}
+
+// Strategy is how a custom generator picks one of its values.
+type Strategy string
+
+// Strategies of custom generators.
+const (
+	Pick     Strategy = "pick"     // uniform draw
+	Weighted Strategy = "weighted" // draw proportional to the weights
+	Cycle    Strategy = "cycle"    // values in turn, following the row's position in its table
+)
+
+// Generator is a custom generator, declared at the top level of a file as
+// "name (generator):" and called in values as {name}.
+type Generator struct {
+	Name     string
+	Strategy Strategy
+	// Values are the entries; each one is a value like a field's, so it can
+	// contain generators and references.
+	Values []*Value
+	// Weights are aligned with Values for the weighted strategy.
+	Weights []int
+	Pos     Position
 }
 
 // Table returns the table with the given name, or nil.

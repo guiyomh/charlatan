@@ -28,6 +28,7 @@ const (
 	Object                // a nested map (JSON object)
 	List                  // a nested list (JSON array)
 	Repeat                // '{1..3}x': item (JSON array of random size)
+	Custom                // a custom generator call: {ticket_class}
 )
 
 // Node is a compiled expression.
@@ -58,6 +59,9 @@ type Node struct {
 	// Min, Max and Item of a Repeat.
 	Min, Max int
 	Item     *Node
+
+	// Gen is the generator of a Custom call (Name holds its name).
+	Gen *Generator
 }
 
 // Resolver turns references into ids for the row being generated.
@@ -79,6 +83,9 @@ type Context struct {
 	// Now is the reference date of date generators ({date}, {year}…);
 	// the zero value means DefaultNow.
 	Now time.Time
+	// Row is the position of the row in its table (0-based, offset of
+	// --append included); cycle generators follow it.
+	Row int
 }
 
 // Eval computes the value of n. Scalars keep their type (string, int64,
@@ -148,6 +155,8 @@ func (n *Node) Eval(ctx *Context) (any, error) {
 		}
 
 		return list, nil
+	case Custom:
+		return n.Gen.choose(ctx).Eval(ctx)
 	default:
 		return nil, n.errorf("unknown expression kind %d", n.Kind)
 	}
@@ -206,17 +215,29 @@ func Format(v any) string {
 	}
 }
 
-// Walk calls f for n and every node below it.
+// Walk calls f for n and every node below it, including the values of the
+// custom generators it calls.
 func (n *Node) Walk(f func(*Node)) {
+	n.walk(f, true)
+}
+
+// walk visits the tree; deep also enters custom generators, which is only
+// safe once the registry has rejected cycles.
+func (n *Node) walk(f func(*Node), deep bool) {
 	f(n)
 	for _, p := range n.Parts {
-		p.Walk(f)
+		p.walk(f, deep)
 	}
 	for _, it := range n.Items {
-		it.Walk(f)
+		it.walk(f, deep)
 	}
 	if n.Item != nil {
-		n.Item.Walk(f)
+		n.Item.walk(f, deep)
+	}
+	if deep && n.Gen != nil {
+		for _, it := range n.Gen.Items {
+			it.walk(f, deep)
+		}
 	}
 }
 
