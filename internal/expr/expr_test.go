@@ -124,6 +124,11 @@ func TestCompileErrors(t *testing.T) {
 			t.Errorf("Compile(%q) error = %v, want %q", text, err, want)
 		}
 	}
+
+	list := &fixture.Value{Kind: fixture.ListValue, Items: []*fixture.Value{scalar("ok", "!!str"), scalar("{nope}", "!!str")}}
+	if _, err := expr.Compile(list); err == nil || !strings.Contains(err.Error(), "unknown generator {nope}") {
+		t.Errorf("Compile(list) error = %v, want the error of its item", err)
+	}
 }
 
 func TestRegistryErrors(t *testing.T) {
@@ -144,6 +149,7 @@ func TestRegistryErrors(t *testing.T) {
 		"gofakeit name":    {[]*fixture.Generator{pick("email", "a")}, "a gofakeit generator already has this name"},
 		"self cycle":       {[]*fixture.Generator{pick("a", "x{a}")}, "generator cycle: a → a"},
 		"indirect cycle":   {[]*fixture.Generator{pick("a", "{b}"), pick("b", "ok", "{a}")}, "generator cycle: a → b → a"},
+		"cycle further on": {[]*fixture.Generator{pick("a", "{b}"), pick("b", "{c}"), pick("c", "{b}")}, "generator cycle: b → c → b"},
 		"unknown in value": {[]*fixture.Generator{pick("a", "{nope}")}, "unknown generator {nope}"},
 	} {
 		t.Run(name, func(t *testing.T) {
